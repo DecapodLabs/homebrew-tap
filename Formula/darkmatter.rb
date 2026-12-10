@@ -5,13 +5,13 @@
 class Darkmatter < Formula
   desc "Unified architectural observability and governed agentic engineering experience"
   homepage "https://decapodlabs.ai"
-  version "4.2.0"
+  version "4.3.0"
   license :cannot_represent
 
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/DecapodLabs/darkmatter-releases/releases/download/v#{version}/darkmatter_#{version}_darwin_arm64.tar.gz"
-      sha256 "5a5fa0339e52a1f133aa61d18cf35b0435ea61e95af2e8067dd6b730fa2ee41c"
+      sha256 "a340b611db033a07aee6335c49bc51146eb616816ec3fed312e33592b95e66ee"
     else
       odie "Darkmatter v#{version} darwin/amd64 prebuilt archive is not yet published."
     end
@@ -29,7 +29,7 @@ class Darkmatter < Formula
 
   def caveats
     <<~EOS
-      Darkmatter 4.2.0 ships with verified, version-pinned Pincher (0.3.1),
+      Darkmatter 4.3.0 ships with verified, version-pinned Pincher (0.3.1),
       Amnion (0.3.1), and Decapod (0.182.4) runtimes plus the native macOS
       Darkmatter.app desktop shell with GPU-native WebGL2 3D Morphogenesis.
       No separate installation is required.
