@@ -5,13 +5,13 @@
 class Darkmatter < Formula
   desc "Spatial Computational Intelligence Workspace with bundled engineering tools"
   homepage "https://decapodlabs.ai"
-  version "5.0.0"
+  version "5.1.0"
   license :cannot_represent
 
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/DecapodLabs/darkmatter-releases/releases/download/v#{version}/darkmatter_#{version}_darwin_arm64.tar.gz"
-      sha256 "8c295439fd32ef8b08361855bac0035adf735196865a1b3e11d1149665dbb238"
+      sha256 "93a0273b40eeb098653d28f09a867c369224eb527b7c7036f9fcfb4effb6900c"
     else
       odie "Darkmatter v#{version} darwin/amd64 prebuilt archive is not yet published."
     end
