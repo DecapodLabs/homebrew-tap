@@ -41,7 +41,7 @@ brew tap decapodlabs/tap
 brew install darkmatter
 ```
 
-> **Self-contained bundle:** Installing `darkmatter` automatically includes verified, version-pinned **Pincher**, **Amnion**, and **Decapod** runtimes inside the distribution. No separate runtime installation or `PATH` setup is required.
+> **Self-contained bundle:** Installing `darkmatter` automatically includes verified, version-pinned **Pincher**, **Amnion**, and **Decapod** runtimes inside the distribution. No separate runtime/toolchain installation, `PATH` setup, or Cloud account is required. Installing the formula adds only `darkmatter` (plus `Darkmatter.app` and `THIRD_PARTY_NOTICES.md`); it never installs or overwrites standalone `decapod`, `pincher`, or `amnion` commands on your `PATH`.
 
 ---
 
@@ -49,9 +49,17 @@ brew install darkmatter
 
 | Formula | Version | Platform | Description | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| [**`darkmatter`**](./Formula/darkmatter.rb) | `3.2.0` *(stable)* | macOS Apple Silicon (`arm64`) | Spatial engineering observatory & unified local runtime bundling verified `pincher`, `amnion`, and `decapod` | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
+| [**`darkmatter`**](./Formula/darkmatter.rb) | `5.1.0` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
 
-> Check the [**Releases**](https://github.com/DecapodLabs/darkmatter-releases/releases) page for pre-release candidates (`vX.Y.Z-rc.N`) and checksum manifests.
+### Platform Availability & Signing
+
+| Target | Status | Notes |
+| :--- | :--- | :--- |
+| **macOS 14 (Sonoma)+ Apple Silicon (`darwin/arm64`)** | **Published & verified** | Official baseline release (`darkmatter` + `Darkmatter.app` + `THIRD_PARTY_NOTICES.md`). Currently **ad-hoc signed** (not yet Developer ID signed or Apple notarized). |
+| **macOS Intel (`darwin/amd64`)** | **Not yet published** | `Formula/darkmatter.rb` intentionally fails fast with an unavailable-build error. Blocked on dedicated Intel macOS CI/release qualification; no placeholder checksums or architecture substitution. |
+| **Linux (`linux/amd64`, `linux/arm64`)** | **Not yet published** | `Formula/darkmatter.rb` intentionally fails fast with an unavailable-build error. Blocked on dedicated Linux CI/release qualification; no placeholder checksums. |
+
+> Check the [**Releases**](https://github.com/DecapodLabs/darkmatter-releases/releases) page for release archives, `SHA256SUMS`, `release-manifest.json`, and pre-release candidates (`vX.Y.Z-rc.N`).
 
 ---
 
@@ -92,6 +100,12 @@ Run the formula's built-in provenance verification test:
 brew test decapodlabs/tap/darkmatter
 ```
 
+Reinstall cleanly (preserves your local repositories and any separately installed standalone `decapod`, `pincher`, or `amnion` binaries):
+
+```bash
+brew reinstall decapodlabs/tap/darkmatter
+```
+
 Uninstall cleanly:
 
 ```bash
@@ -106,8 +120,8 @@ brew untap decapodlabs/tap
 Every formula in this tap enforces strict distribution integrity:
 
 - **Pinned SHA-256 archives:** [`Formula/darkmatter.rb`](./Formula/darkmatter.rb) verifies the exact tarball SHA-256 from [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases) before extraction.
-- **Verified bundled runtimes:** `darkmatter components --json` validates the embedded `darkmatter.bundle.v1` manifest and SHA-256 hashes for `pincher`, `amnion`, and `decapod` — never silently falling back to untrusted ambient binaries.
-- **Local-first & zero telemetry:** Darkmatter binds strictly to `127.0.0.1` loopback, leaves local repositories untouched in read-only observation mode, and sends zero telemetry. Hosted Cloud observability at [**decapodlabs.ai/darkmatter/**](https://decapodlabs.ai/darkmatter/) is strictly opt-in.
+- **Verified bundled runtimes:** `darkmatter components --json` validates the embedded `darkmatter.bundle.v1` manifest and SHA-256 hashes for `pincher`, `amnion`, and `decapod` in a version-keyed user cache — never overwriting global CLI binaries or silently falling back to untrusted ambient binaries on `PATH`.
+- **Local-first & zero telemetry:** Darkmatter binds strictly to `127.0.0.1` loopback, leaves local repositories untouched in read-only observation mode, requires no mandatory Cloud account, and sends zero telemetry. Hosted Cloud observability at [**decapodlabs.ai/darkmatter/**](https://decapodlabs.ai/darkmatter/) and any external provider/agent CLIs are strictly opt-in and qualified separately from local installation.
 - **Humans decide · Agents execute · Decapod adjudicates:** Only [Decapod](https://github.com/DecapodLabs/decapod) adjudicates governance and proof; repository-owned state stays with your repositories.
 
 ---
