@@ -130,6 +130,7 @@ Every formula in this tap enforces strict distribution integrity:
 
 | Repository | Role |
 | :--- | :--- |
+| [**`DecapodLabs/darkmatter`**](https://github.com/DecapodLabs/darkmatter) | MIT client source, build instructions and issue tracker |
 | [**`DecapodLabs/darkmatter-releases`**](https://github.com/DecapodLabs/darkmatter-releases) | Binary-only release archives, `SHA256SUMS`, and runtime manifests for Darkmatter |
 | [**`DecapodLabs/decapod`**](https://github.com/DecapodLabs/decapod) | Open-source single-kernel governance engine — Intent, Custody, Trajectory, Proof |
 | [**`DecapodLabs/pincher`**](https://github.com/DecapodLabs/pincher) | Governed agent execution host (`pincher.host.v1`) |

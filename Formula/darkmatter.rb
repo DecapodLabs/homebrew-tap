@@ -4,7 +4,7 @@
 
 class Darkmatter < Formula
   desc "Spatial Computational Intelligence Workspace with bundled engineering tools"
-  homepage "https://decapodlabs.ai"
+  homepage "https://github.com/DecapodLabs/darkmatter"
   version "5.1.0"
   license :cannot_represent
 
