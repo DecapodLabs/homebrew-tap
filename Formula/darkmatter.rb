@@ -1,17 +1,13 @@
-# Copyright (c) DecapodLabs. All rights reserved. Proprietary and confidential.
-# Official Homebrew formula for Darkmatter (unified local product bundling verified
-# Pincher, Amnion, and Decapod runtimes).
-
 class Darkmatter < Formula
   desc "Spatial Computational Intelligence Workspace with bundled engineering tools"
   homepage "https://github.com/DecapodLabs/darkmatter"
-  version "5.1.0"
-  license :cannot_represent
+  version "5.2.0"
+  license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/DecapodLabs/darkmatter-releases/releases/download/v#{version}/darkmatter_#{version}_darwin_arm64.tar.gz"
-      sha256 "93a0273b40eeb098653d28f09a867c369224eb527b7c7036f9fcfb4effb6900c"
+      sha256 "5d704f846ed2245b869f5f716e7583431490cb8f53db71bc27c9c586dda7b9e6"
     else
       odie "Darkmatter v#{version} darwin/amd64 prebuilt archive is not yet published."
     end
@@ -26,7 +22,7 @@ class Darkmatter < Formula
   def install
     bin.install "darkmatter"
     libexec.install "Darkmatter.app"
-    doc.install "THIRD_PARTY_NOTICES.md"
+    doc.install "THIRD_PARTY_NOTICES.md", "LICENSE"
   end
 
   def caveats
@@ -61,6 +57,7 @@ class Darkmatter < Formula
       assert_equal true, component.fetch("verified"), "#{name} integrity"
     end
     assert_predicate libexec/"Darkmatter.app/Contents/MacOS/DarkmatterDesktop", :executable?
+    assert_predicate doc/"LICENSE", :file?
     assert_predicate doc/"THIRD_PARTY_NOTICES.md", :file?
   end
 end

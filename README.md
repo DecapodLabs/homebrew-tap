@@ -49,7 +49,7 @@ brew install darkmatter
 
 | Formula | Version | Platform | Description | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| [**`darkmatter`**](./Formula/darkmatter.rb) | `5.1.0` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
+| [**`darkmatter`**](./Formula/darkmatter.rb) | `5.2.0` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
 
 ### Platform Availability & Signing
 
