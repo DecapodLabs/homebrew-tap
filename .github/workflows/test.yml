@@ -16,12 +16,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Homebrew/actions/setup-homebrew@master
+      - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f
       - name: Test both prebuilt commands
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
-          brew tap DecapodLabs/tap "$PWD"
+          brew tap | grep -qx decapodlabs/tap || brew tap DecapodLabs/tap "$PWD"
+          cmp Formula/decapod.rb "$(brew --repository DecapodLabs/tap)/Formula/decapod.rb"
           for app in decapod memoria; do
             brew install "DecapodLabs/tap/$app"
             command -v "$app"
