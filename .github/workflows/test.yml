@@ -1,0 +1,31 @@
+name: Test native formulae
+on:
+  pull_request:
+    paths: ['Formula/**', 'scripts/**', '.github/workflows/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f
+      - name: Test both prebuilt commands
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew tap | grep -qx decapodlabs/tap || brew tap DecapodLabs/tap "$PWD"
+          cmp Formula/decapod.rb "$(brew --repository DecapodLabs/tap)/Formula/decapod.rb"
+          for app in decapod memoria; do
+            brew install "DecapodLabs/tap/$app"
+            command -v "$app"
+            brew test "DecapodLabs/tap/$app"
+            brew uninstall "$app"
+          done
