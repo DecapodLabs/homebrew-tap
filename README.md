@@ -28,6 +28,21 @@
 
 ## ⚡ Quick Install
 
+Install the native command you need on Apple Silicon, Intel macOS or ARM64/x86-64 Linux. No Rust toolchain is required.
+
+```sh
+brew install DecapodLabs/tap/decapod
+decapod system version
+brew test DecapodLabs/tap/decapod
+
+brew install DecapodLabs/tap/memoria
+memoria --version
+```
+
+Run `brew update` and `brew upgrade decapod` to upgrade, or `brew uninstall decapod` to remove the command. Use `memoria` for the same operations on Memoria.
+
+The tap checks the latest stable GitHub releases hourly. Each formula advances only when all four downloads match GitHub asset digests and the project's published checksums. A failed sync retries on the next schedule or via **Sync stable formulae** on main. Replaced assets at the same version require investigation.
+
 Install and launch Darkmatter in one command:
 
 ```bash

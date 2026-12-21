@@ -4,19 +4,10 @@ class Darkmatter < Formula
   version "5.2.9"
   license "MIT"
 
-  on_macos do
-    if Hardware::CPU.arm?
-      url "https://github.com/DecapodLabs/darkmatter-releases/releases/download/v#{version}/darkmatter_#{version}_darwin_arm64.tar.gz"
-      sha256 "af0bb064a9e16eca95627ca516af7ce40aba8a2570a6dc7830856cfce572af60"
-    else
-      odie "Darkmatter v#{version} darwin/amd64 prebuilt archive is not yet published."
-    end
-  end
+  url "https://github.com/DecapodLabs/darkmatter-releases/releases/download/v#{version}/darkmatter_#{version}_darwin_arm64.tar.gz"
+  sha256 "af0bb064a9e16eca95627ca516af7ce40aba8a2570a6dc7830856cfce572af60"
 
-  on_linux do
-    odie "Darkmatter v#{version} Linux prebuilt archives are not yet published."
-  end
-
+  depends_on arch: :arm64
   depends_on macos: :sonoma
 
   def install
