@@ -5,7 +5,7 @@ class Darkmatter < Formula
   license "MIT"
 
   url "https://github.com/DecapodLabs/darkmatter-releases/releases/download/v#{version}/darkmatter_#{version}_darwin_arm64.tar.gz"
-  sha256 "c27ad169948874492c64a0442eda0ec16d2efd8f45fa75b916c4fbbfec0e04d3"
+  sha256 "9d98ddcd30ed78258b6261c3b232df38c46019b23ed5d3e141be6cb93030377d"
 
   depends_on arch: :arm64
   depends_on macos: :sonoma
