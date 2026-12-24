@@ -7,8 +7,11 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+APPS = ("decapod", "memoria")
 TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin",
            "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
+SHA256_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def require(condition, message):
@@ -17,24 +20,87 @@ def require(condition, message):
 
 
 def version(value):
-    require(re.fullmatch(r"\d+\.\d+\.\d+", value), value)
+    require(bool(SEMVER_RE.fullmatch(value)), value)
     return tuple(map(int, value.split(".")))
 
 
-def reconcile(app, release, directory):
+def formula_version(app, formula_dir=Path("Formula")):
+    formula = (Path(formula_dir) / f"{app}.rb").read_text()
+    match = re.search(r'^  version "([^"]+)"$', formula, re.M)
+    require(match is not None, f"Missing version line in Formula/{app}.rb")
+    return match[1]
+
+
+def required_assets(app, tag):
+    require(app in APPS, app)
+    require(tag.startswith("v"), tag)
+    if app == "memoria":
+        return ("SHA256SUMS.txt",) + tuple(f"memoria-{tag}-{target}.tar.gz" for target in TARGETS)
+    names = []
+    for target in TARGETS:
+        archive = f"decapod-{target}.tar.xz"
+        names.append(archive)
+        names.append(archive + ".sha256")
+    return tuple(names)
+
+
+def missing_release_assets(app, release):
+    tag = release.get("tag_name", "")
+    if not tag.startswith("v") or not SEMVER_RE.fullmatch(tag[1:]):
+        return [f"invalid-tag:{tag}"]
+    assets = {a.get("name"): a.get("digest") for a in release.get("assets", [])}
+    missing = []
+    for name in required_assets(app, tag):
+        digest = assets.get(name)
+        if not isinstance(digest, str) or not SHA256_DIGEST_RE.fullmatch(digest):
+            missing.append(name)
+    return missing
+
+
+def is_stable_release(release):
+    tag = release.get("tag_name", "")
+    return (
+        not release.get("draft", False)
+        and not release.get("prerelease", False)
+        and tag.startswith("v")
+        and bool(SEMVER_RE.fullmatch(tag[1:]))
+    )
+
+
+def select_releases(app, releases):
+    """Select newest stable and newest complete stable releases from GitHub release metadata."""
+    require(app in APPS, app)
+    stable = []
+    prereleases = []
+    for release in releases:
+        if release.get("draft", False):
+            continue
+        tag = release.get("tag_name", "")
+        if is_stable_release(release):
+            stable.append(release)
+        elif release.get("prerelease", False) or tag.startswith("v"):
+            prereleases.append(tag)
+    stable.sort(key=lambda r: version(r["tag_name"][1:]), reverse=True)
+    newest_stable = stable[0] if stable else None
+    newest_complete = next((r for r in stable if not missing_release_assets(app, r)), None)
+    return newest_stable, newest_complete, prereleases
+
+
+def reconcile(app, release, directory, formula_dir=Path("Formula")):
     tag = release["tag_name"]
     require(tag.startswith("v") and not release["draft"] and not release["prerelease"], tag)
     new = version(tag[1:])
-    path = Path("Formula", app + ".rb")
-    formula = path.read_text()
+    path = Path(formula_dir) / (app + ".rb")
+    original = path.read_text()
+    formula = original
     old = re.search(r'^  version "([^"]+)"$', formula, re.M)[1]
     require(new >= version(old), "Refusing downgrade")
-    assets = {a["name"]: a["digest"] for a in release["assets"]}
+    assets = {a["name"]: a.get("digest") for a in release["assets"]}
 
     def verified(name):
-        data = (directory / name).read_bytes()
+        data = (Path(directory) / name).read_bytes()
         digest = hashlib.sha256(data).hexdigest()
-        require(assets[name] == "sha256:" + digest, name)
+        require(assets.get(name) == "sha256:" + digest, name)
         return digest, data
 
     if app == "memoria":
@@ -52,25 +118,54 @@ def reconcile(app, release, directory):
         formula, count = re.subn(pattern, lambda m: m[1] + digest + '"', formula)
         require(count == 1, target)
     formula = formula.replace(f'version "{old}"', f'version "{tag[1:]}"')
-    if formula != path.read_text():
+    if formula != original:
         require(new > version(old), "Same-version artifact changed")
         path.write_text(formula)
+        return True
+    return False
 
 
-def sync(app):
-    require(app in ("decapod", "memoria"), app)
+def _default_fetch_releases(repo):
+    return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases?per_page=20"]))
+
+
+def _default_download_release(app, repo, tag, destination):
+    subprocess.run(
+        ["gh", "release", "download", tag, "-R", repo, "-D", str(destination),
+         "-p", app + "-*.tar.*", "-p", "SHA256SUMS.txt"],
+        check=True,
+    )
+
+
+def sync(app, verify=False, formula_dir=Path("Formula"), fetch_releases=None, download_release=None):
+    require(app in APPS, app)
     repo = "DecapodLabs/" + app
-    release = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/latest"]))
-    tag = release["tag_name"]
-    version(tag.removeprefix("v"))
-    # Avoid downloading unchanged archives every hour.
-    if f'version "{tag[1:]}"' in Path("Formula", app + ".rb").read_text() and "--verify" not in sys.argv:
-        return
-    with TemporaryDirectory() as tmp:
-        subprocess.run(["gh", "release", "download", tag, "-R", repo, "-D", tmp,
-                        "-p", app + "-*.tar.*", "-p", "SHA256SUMS.txt"], check=True)
-        reconcile(app, release, Path(tmp))
+    releases = (fetch_releases or _default_fetch_releases)(repo)
+    newest_stable, newest_complete, _ = select_releases(app, releases)
+    require(newest_stable is not None, f"No stable release found for {repo}")
+
+    current = version(formula_version(app, formula_dir=formula_dir))
+    newest_stable_ver = version(newest_stable["tag_name"][1:])
+    require(newest_stable_ver >= current, "Refusing downgrade")
+
+    changed = False
+    if newest_complete is not None:
+        complete_tag = newest_complete["tag_name"]
+        complete_ver = version(complete_tag[1:])
+        # Avoid downloading unchanged archives on routine polls unless --verify is requested.
+        if complete_ver > current or (complete_ver == current and verify):
+            with TemporaryDirectory() as tmp:
+                (download_release or _default_download_release)(app, repo, complete_tag, Path(tmp))
+                changed = reconcile(app, newest_complete, Path(tmp), formula_dir=formula_dir)
+
+    if newest_complete is None or newest_stable_ver > version(newest_complete["tag_name"][1:]):
+        if newest_stable_ver > current:
+            missing = missing_release_assets(app, newest_stable)
+            raise RuntimeError(
+                f"assets_unavailable: {repo} {newest_stable['tag_name']} missing {missing}"
+            )
+    return changed
 
 
 if __name__ == "__main__":
-    sync(sys.argv[1])
+    sync(sys.argv[1], verify="--verify" in sys.argv[2:])

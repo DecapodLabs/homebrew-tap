@@ -1,8 +1,13 @@
 name: Test native formulae
 on:
   pull_request:
-    paths: ['Formula/**', 'scripts/**', '.github/workflows/**']
+    paths: ['Formula/**', 'scripts/**', 'tests/**', '.github/workflows/**']
   workflow_dispatch:
+    inputs:
+      revision:
+        description: 'Optional tap commit SHA to test (defaults to triggering SHA)'
+        required: false
+        type: string
   workflow_call:
     inputs:
       revision:
@@ -11,6 +16,14 @@ on:
 permissions:
   contents: read
 jobs:
+  unit-tests:
+    if: github.event_name != 'workflow_call'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run sync, freshness, and workflow unit tests
+        run: python3 -m unittest discover -s tests -v
+
   install:
     strategy:
       fail-fast: false
@@ -27,6 +40,7 @@ jobs:
           REVISION: ${{ inputs.revision || github.sha }}
         run: |
           cd "$(brew --repository DecapodLabs/tap)"
+          git cat-file -e "${REVISION}^{commit}" 2>/dev/null || git fetch origin "$REVISION"
           git checkout --detach "$REVISION"
           test "$(git rev-parse HEAD)" = "$REVISION"
           bash scripts/test-native.sh
