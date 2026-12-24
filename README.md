@@ -66,7 +66,7 @@ brew install darkmatter
 
 | Formula | Version | Platforms | Description | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| [**`decapod`**](./Formula/decapod.rb) | `0.201.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
+| [**`decapod`**](./Formula/decapod.rb) | `0.201.1` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
 | [**`memoria`**](./Formula/memoria.rb) | `0.2.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Git-native, agent-operated personal knowledge graph | [`DecapodLabs/memoria`](https://github.com/DecapodLabs/memoria/releases) |
 | [**`darkmatter`**](./Formula/darkmatter.rb) | `5.2.10` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
 
