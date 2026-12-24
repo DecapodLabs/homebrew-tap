@@ -1,0 +1,42 @@
+name: Monitor tap freshness
+on:
+  schedule:
+    # Independent read-only watchdog offset from Sync stable formulae so
+    # missed schedules or stalled propagation remain observable.
+    - cron: '3,33 * * * *'
+  workflow_dispatch:
+    inputs:
+      lag_target_minutes:
+        description: 'Publication lag target in minutes'
+        required: false
+        default: '60'
+        type: string
+      max_schedule_gap_minutes:
+        description: 'Maximum allowed gap between scheduled sync runs in minutes'
+        required: false
+        default: '90'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    if: github.repository == 'DecapodLabs/homebrew-tap'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check formula freshness and sync schedule cadence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/freshness.py \
+            --lag-target-minutes "${{ inputs.lag_target_minutes || '60' }}" \
+            --max-schedule-gap-minutes "${{ inputs.max_schedule_gap_minutes || '90' }}" \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --fail-on-lag \
+            --fail-on-missed-schedule

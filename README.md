@@ -41,7 +41,7 @@ memoria --version
 
 Run `brew update` and `brew upgrade decapod` to upgrade, or `brew uninstall decapod` to remove the command. Use `memoria` for the same operations on Memoria.
 
-The tap checks the latest stable GitHub releases hourly. Each formula advances only when all four downloads match GitHub asset digests and the project's published checksums. A failed sync retries on the next schedule or via **Sync stable formulae** on main. Replaced assets at the same version require investigation.
+The tap reconciles the latest stable GitHub releases every 15 minutes (targeting <60-minute unattended propagation) and also accepts verified `release-published` dispatches; an independent read-only freshness monitor (`Monitor tap freshness`) checks schedule cadence and distinguishes unavailable upstream assets from missed triggers. Each formula advances only when all four downloads match GitHub asset digests and the project's published checksums. Writer updates are serialized separately from the four-platform read-only verification matrix so queued macOS runners do not block the next verified formula update. Replaced assets at the same version require investigation.
 
 Install and launch Darkmatter on macOS Apple Silicon in one command:
 
@@ -58,7 +58,7 @@ brew install memoria
 brew install darkmatter
 ```
 
-> **Self-contained Darkmatter bundle:** Installing `darkmatter` automatically includes verified, version-pinned **Pincher**, **Amnion**, and **Decapod** runtimes inside the distribution. No separate runtime/toolchain installation, `PATH` setup, or Cloud account is required. Installing the `darkmatter` formula adds only `darkmatter` (plus `Darkmatter.app` and `THIRD_PARTY_NOTICES.md`); it never installs or overwrites standalone `decapod`, `pincher`, or `amnion` commands on your `PATH`.
+> **Self-contained Darkmatter bundle:** Installing `darkmatter` automatically includes verified, version-pinned **Pincher**, **Amnion**, and **Decapod** runtimes inside the distribution (`darkmatter components --json`). No separate runtime/toolchain installation, `PATH` setup, or Cloud account is required. Installing the `darkmatter` formula adds only `darkmatter` (plus `Darkmatter.app` and `THIRD_PARTY_NOTICES.md`); it never installs or overwrites standalone `decapod`, `memoria`, `pincher`, or `amnion` commands on your `PATH`. **Memoria** is distributed separately (`brew install decapodlabs/tap/memoria`) and is not bundled inside `darkmatter`.
 
 ---
 
@@ -66,7 +66,7 @@ brew install darkmatter
 
 | Formula | Version | Platforms | Description | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| [**`decapod`**](./Formula/decapod.rb) | `0.201.1` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
+| [**`decapod`**](./Formula/decapod.rb) | `0.201.2` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
 | [**`memoria`**](./Formula/memoria.rb) | `0.2.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Git-native, agent-operated personal knowledge graph | [`DecapodLabs/memoria`](https://github.com/DecapodLabs/memoria/releases) |
 | [**`darkmatter`**](./Formula/darkmatter.rb) | `5.2.10` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
 
