@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "name": "decapodlabs-release-cascade",
+  "description": "Canonical public DecapodLabs product dependency DAG for automated upstream-to-downstream upgrade and rebuild cascades.",
+  "dispatch_event_type": "upstream-release-published",
+  "packages": {
+    "memoria": {
+      "tier": 0,
+      "repo": "DecapodLabs/memoria",
+      "release_repo": "DecapodLabs/memoria",
+      "crates": [
+        "memoria-core",
+        "memoria-ai"
+      ],
+      "depends_on": [],
+      "downstream": [
+        "decapod",
+        "darkmatter",
+        "homebrew-tap"
+      ],
+      "required_assets": [
+        "SHA256SUMS.txt",
+        "memoria-v{version}-aarch64-apple-darwin.tar.gz",
+        "memoria-v{version}-x86_64-apple-darwin.tar.gz",
+        "memoria-v{version}-aarch64-unknown-linux-gnu.tar.gz",
+        "memoria-v{version}-x86_64-unknown-linux-gnu.tar.gz"
+      ],
+      "pins": {},
+      "diamond_invariants": []
+    },
+    "amnion": {
+      "tier": 0,
+      "repo": "DecapodLabs/amnion",
+      "release_repo": "DecapodLabs/amnion",
+      "crates": [
+        "amnion-ai"
+      ],
+      "depends_on": [],
+      "downstream": [
+        "darkmatter"
+      ],
+      "required_assets": [
+        "amnion",
+        "amnion.sha256",
+        "amnion-aarch64-apple-darwin",
+        "amnion-aarch64-apple-darwin.sha256"
+      ],
+      "pins": {},
+      "diamond_invariants": []
+    },
+    "decapod": {
+      "tier": 1,
+      "repo": "DecapodLabs/decapod",
+      "release_repo": "DecapodLabs/decapod",
+      "crates": [
+        "decapod"
+      ],
+      "depends_on": [
+        "memoria"
+      ],
+      "downstream": [
+        "pincher",
+        "darkmatter",
+        "homebrew-tap"
+      ],
+      "required_assets": [
+        "decapod-aarch64-apple-darwin.tar.xz",
+        "decapod-aarch64-apple-darwin.tar.xz.sha256",
+        "decapod-x86_64-apple-darwin.tar.xz",
+        "decapod-x86_64-apple-darwin.tar.xz.sha256",
+        "decapod-aarch64-unknown-linux-gnu.tar.xz",
+        "decapod-aarch64-unknown-linux-gnu.tar.xz.sha256",
+        "decapod-x86_64-unknown-linux-gnu.tar.xz",
+        "decapod-x86_64-unknown-linux-gnu.tar.xz.sha256"
+      ],
+      "pins": {
+        "memoria": {
+          "file": "Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "memoria-core"
+        }
+      },
+      "diamond_invariants": []
+    },
+    "pincher": {
+      "tier": 2,
+      "repo": "DecapodLabs/pincher",
+      "release_repo": "DecapodLabs/pincher",
+      "crates": [
+        "pincher"
+      ],
+      "depends_on": [
+        "decapod"
+      ],
+      "downstream": [
+        "darkmatter"
+      ],
+      "required_assets": [
+        "pincher",
+        "pincher-v{version}-darwin-arm64.sha256"
+      ],
+      "pins": {
+        "decapod": {
+          "file": "Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "decapod_kernel"
+        }
+      },
+      "embedded_deps": {
+        "decapod": {
+          "file": "Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "decapod_kernel"
+        }
+      },
+      "diamond_invariants": []
+    },
+    "darkmatter": {
+      "tier": 3,
+      "repo": "DecapodLabs/darkmatter",
+      "release_repo": "DecapodLabs/darkmatter-releases",
+      "crates": [],
+      "depends_on": [
+        "decapod",
+        "pincher",
+        "amnion",
+        "memoria"
+      ],
+      "downstream": [
+        "homebrew-tap"
+      ],
+      "required_assets": [
+        "darkmatter_{version}_darwin_arm64.tar.gz",
+        "SHA256SUMS",
+        "release-manifest.json"
+      ],
+      "pins": {
+        "decapod": {
+          "file": "scripts/build-release.sh",
+          "kind": "shell_default_var",
+          "var": "DECAPOD_VERSION"
+        },
+        "pincher": {
+          "file": "scripts/build-release.sh",
+          "kind": "shell_default_var",
+          "var": "PINCHER_VERSION"
+        },
+        "amnion": {
+          "file": "scripts/build-release.sh",
+          "kind": "shell_default_var",
+          "var": "AMNION_VERSION"
+        },
+        "memoria": {
+          "file": "scripts/build-release.sh",
+          "kind": "shell_default_var",
+          "var": "MEMORIA_VERSION"
+        }
+      },
+      "diamond_invariants": [
+        {
+          "dep": "pincher",
+          "embedded": "decapod",
+          "must_equal": "decapod"
+        }
+      ]
+    },
+    "homebrew-tap": {
+      "tier": 4,
+      "repo": "DecapodLabs/homebrew-tap",
+      "release_repo": null,
+      "crates": [],
+      "depends_on": [
+        "memoria",
+        "decapod",
+        "darkmatter"
+      ],
+      "downstream": [],
+      "required_assets": [],
+      "formulas": [
+        "Formula/memoria.rb",
+        "Formula/decapod.rb",
+        "Formula/darkmatter.rb"
+      ],
+      "pins": {
+        "memoria": {
+          "file": "Formula/memoria.rb",
+          "kind": "homebrew_formula"
+        },
+        "decapod": {
+          "file": "Formula/decapod.rb",
+          "kind": "homebrew_formula"
+        },
+        "darkmatter": {
+          "file": "Formula/darkmatter.rb",
+          "kind": "homebrew_formula"
+        }
+      },
+      "diamond_invariants": []
+    }
+  }
+}

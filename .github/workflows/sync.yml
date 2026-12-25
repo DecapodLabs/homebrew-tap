@@ -5,7 +5,7 @@ on:
     # drops still reconcile within the 60-minute publication lag target.
     - cron: '7,22,37,52 * * * *'
   repository_dispatch:
-    types: [release-published]
+    types: [release-published, upstream-release-published]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +49,16 @@ jobs:
           python3 scripts/sync.py memoria || status=$?
           git add Formula/memoria.rb
           exit "$status"
-      # A missing asset in one release must not block the other formula.
+      - name: Verify Darkmatter
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          python3 scripts/sync.py darkmatter || status=$?
+          git add Formula/darkmatter.rb
+          exit "$status"
+      # A missing asset in one release must not block the other formulae.
       - name: Publish verified changes
         id: publish
         if: ${{ !cancelled() }}

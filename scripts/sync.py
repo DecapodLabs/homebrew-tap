@@ -7,8 +7,24 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-APPS = ("decapod", "memoria")
+APPS = ("decapod", "memoria", "darkmatter")
+APP_REPOS = {
+    "decapod": "DecapodLabs/decapod",
+    "memoria": "DecapodLabs/memoria",
+    "darkmatter": "DecapodLabs/darkmatter-releases",
+}
 DECAPOD_MEMORIA_DEP = 'depends_on "decapodlabs/tap/memoria"'
+DARKMATTER_REQUIRED_LINES = (
+    "depends_on arch: :arm64",
+    "depends_on macos: :sonoma",
+    'bin.install "darkmatter"',
+    'libexec.install "Darkmatter.app"',
+)
+DARKMATTER_FORBIDDEN_LINES = (
+    'bin.install "decapod"',
+    'bin.install "memoria"',
+    'depends_on "memoria"',
+)
 TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin",
            "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
 SHA256_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -37,6 +53,9 @@ def required_assets(app, tag):
     require(tag.startswith("v"), tag)
     if app == "memoria":
         return ("SHA256SUMS.txt",) + tuple(f"memoria-{tag}-{target}.tar.gz" for target in TARGETS)
+    if app == "darkmatter":
+        ver = tag[1:]
+        return (f"darkmatter_{ver}_darwin_arm64.tar.gz", "SHA256SUMS", "release-manifest.json")
     names = []
     for target in TARGETS:
         archive = f"decapod-{target}.tar.xz"
@@ -104,20 +123,37 @@ def reconcile(app, release, directory, formula_dir=Path("Formula")):
         require(assets.get(name) == "sha256:" + digest, name)
         return digest, data
 
-    if app == "memoria":
-        sums = verified("SHA256SUMS.txt")[1].decode().splitlines()
-    for target in TARGETS:
-        if app == "memoria":
-            name = f"memoria-{tag}-{target}.tar.gz"
-        else:
-            name = f"decapod-{target}.tar.xz"
-            sums = verified(name + ".sha256")[1].decode().splitlines()
+    if app == "darkmatter":
+        ver = tag[1:]
+        name = f"darkmatter_{ver}_darwin_arm64.tar.gz"
+        sums = verified("SHA256SUMS")[1].decode().splitlines()
+        manifest = json.loads(verified("release-manifest.json")[1].decode())
+        require(manifest.get("version") == ver, "release-manifest.json version mismatch")
         digest = verified(name)[0]
+        if isinstance(manifest.get("archive"), dict):
+            archive_meta = manifest["archive"]
+            require(archive_meta.get("filename") == name, "release-manifest.json archive filename mismatch")
+            require(archive_meta.get("sha256") == digest, "release-manifest.json archive sha256 mismatch")
         matches = [line.split() for line in sums if line.endswith(name)]
         require(matches in ([[digest, name]], [[digest, "*" + name]]), name)
-        pattern = rf'({target}\.tar\.(?:gz|xz)"\s+sha256 ")[0-9a-f]{{64}}"'
+        pattern = r'(darkmatter_#\{version\}_darwin_arm64\.tar\.gz"\s+sha256 ")[0-9a-f]{64}"'
         formula, count = re.subn(pattern, lambda m: m[1] + digest + '"', formula)
-        require(count == 1, target)
+        require(count == 1, name)
+    else:
+        if app == "memoria":
+            sums = verified("SHA256SUMS.txt")[1].decode().splitlines()
+        for target in TARGETS:
+            if app == "memoria":
+                name = f"memoria-{tag}-{target}.tar.gz"
+            else:
+                name = f"decapod-{target}.tar.xz"
+                sums = verified(name + ".sha256")[1].decode().splitlines()
+            digest = verified(name)[0]
+            matches = [line.split() for line in sums if line.endswith(name)]
+            require(matches in ([[digest, name]], [[digest, "*" + name]]), name)
+            pattern = rf'({target}\.tar\.(?:gz|xz)"\s+sha256 ")[0-9a-f]{{64}}"'
+            formula, count = re.subn(pattern, lambda m: m[1] + digest + '"', formula)
+            require(count == 1, target)
     formula = formula.replace(f'version "{old}"', f'version "{tag[1:]}"')
     if app == "decapod":
         require(
@@ -128,6 +164,11 @@ def reconcile(app, release, directory, formula_dir=Path("Formula")):
             'bin.install "memoria"' not in formula,
             'Formula/decapod.rb must not install "memoria" directly (use depends_on to avoid link conflicts)',
         )
+    elif app == "darkmatter":
+        for line in DARKMATTER_REQUIRED_LINES:
+            require(line in formula, f"Formula/darkmatter.rb must declare {line}")
+        for line in DARKMATTER_FORBIDDEN_LINES:
+            require(line not in formula, f"Formula/darkmatter.rb must not contain {line}")
     if formula != original:
         require(new > version(old), "Same-version artifact changed")
         path.write_text(formula)
@@ -140,16 +181,15 @@ def _default_fetch_releases(repo):
 
 
 def _default_download_release(app, repo, tag, destination):
-    subprocess.run(
-        ["gh", "release", "download", tag, "-R", repo, "-D", str(destination),
-         "-p", app + "-*.tar.*", "-p", "SHA256SUMS.txt"],
-        check=True,
-    )
+    cmd = ["gh", "release", "download", tag, "-R", repo, "-D", str(destination)]
+    for name in required_assets(app, tag):
+        cmd.extend(["-p", name])
+    subprocess.run(cmd, check=True)
 
 
 def sync(app, verify=False, formula_dir=Path("Formula"), fetch_releases=None, download_release=None):
     require(app in APPS, app)
-    repo = "DecapodLabs/" + app
+    repo = APP_REPOS[app]
     releases = (fetch_releases or _default_fetch_releases)(repo)
     newest_stable, newest_complete, _ = select_releases(app, releases)
     require(newest_stable is not None, f"No stable release found for {repo}")

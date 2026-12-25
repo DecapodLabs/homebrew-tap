@@ -17,6 +17,7 @@
 
 [Install](#-quick-install) &nbsp;·&nbsp;
 [Formula Catalog](#-formula-catalog) &nbsp;·&nbsp;
+[Release Cascade](#-release-cascade-graph) &nbsp;·&nbsp;
 [After Install](#-after-install) &nbsp;·&nbsp;
 [Upgrade &amp; Verify](#-upgrade--verify) &nbsp;·&nbsp;
 [Security](#-verification--security) &nbsp;·&nbsp;
@@ -68,9 +69,9 @@ brew install darkmatter
 
 | Formula | Version | Platforms | Description | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| [**`decapod`**](./Formula/decapod.rb) | `0.201.2` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents (automatically installs `decapodlabs/tap/memoria`) — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
+| [**`decapod`**](./Formula/decapod.rb) | `0.203.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents (automatically installs `decapodlabs/tap/memoria`) — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
 | [**`memoria`**](./Formula/memoria.rb) | `0.2.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Git-native, agent-operated personal knowledge graph | [`DecapodLabs/memoria`](https://github.com/DecapodLabs/memoria/releases) |
-| [**`darkmatter`**](./Formula/darkmatter.rb) | `5.2.10` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
+| [**`darkmatter`**](./Formula/darkmatter.rb) | `5.3.0` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
 
 ### Platform Availability & Signing
 
@@ -82,6 +83,32 @@ brew install darkmatter
 | **`darkmatter`** — Linux (`linux/amd64`, `linux/arm64`) | **Not yet published** | `Formula/darkmatter.rb` requires macOS Apple Silicon. Blocked on dedicated Linux CI/release qualification; no placeholder checksums. |
 
 > Check the [**Decapod**](https://github.com/DecapodLabs/decapod/releases), [**Memoria**](https://github.com/DecapodLabs/memoria/releases), and [**Darkmatter**](https://github.com/DecapodLabs/darkmatter-releases/releases) release pages for release archives, checksums, and manifests.
+
+---
+
+## 🌳 Release Cascade Graph
+
+[`release-graph.json`](./release-graph.json) defines the canonical public DecapodLabs dependency DAG evaluated by [`scripts/cascade.py`](./scripts/cascade.py) and `.github/workflows/cascade.yml`:
+
+```text
+Tier 0:  memoria ─────────────────────┬─────────────────────┬──────────────┐
+         amnion ──────────────────────┼─────────────────┐   │              │
+Tier 1:  decapod (pins memoria-core) ─┼──────┬──────────┼───┼──────────────┤
+Tier 2:  pincher (pins decapod) ──────┴──────┼──────────┤   │              │
+Tier 3:  darkmatter (diamond barrier: pincher embeds == decapod) ──────────┤
+Tier 4:  homebrew-tap (Formula/{memoria,decapod,darkmatter}.rb) ◄──────────┘
+```
+
+- **Strict upstream verification:** Every release must be complete on both `crates.io` (when published as crates) and GitHub Releases with all required assets and `sha256:` digests before becoming eligible to cascade.
+- **Diamond barrier:** `darkmatter` stays in `waiting_on_diamond` until `pincher`'s latest verified release embeds the exact latest `decapod` version, preventing skew between bundled `pincher` and `decapod` runtimes.
+- **Local CLI inspection:**
+
+```bash
+python3 scripts/cascade.py validate
+python3 scripts/cascade.py status
+python3 scripts/cascade.py plan --json
+python3 scripts/cascade.py dispatch --dry-run
+```
 
 ---
 
