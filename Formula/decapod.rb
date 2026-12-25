@@ -1,26 +1,26 @@
 class Decapod < Formula
   desc "Local-first governance for coding agents"
   homepage "https://decapodlabs.ai/docs/decapod/"
-  version "0.202.0"
+  version "0.203.0"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/DecapodLabs/decapod/releases/download/v#{version}/decapod-aarch64-apple-darwin.tar.xz"
-      sha256 "95b7be3ef2665416fbe6095a6e26a624b94806d8d94e556f3f979d40014bfabe"
+      sha256 "053c246d0efbc7f9d9c4a7eb819348e0ef12ae7b0d4c557708d8f15ee524d69a"
     else
       url "https://github.com/DecapodLabs/decapod/releases/download/v#{version}/decapod-x86_64-apple-darwin.tar.xz"
-      sha256 "d19255ea57331d48c2efb1712b3b55d4eb45a139a696e600f958c8bfcb38ded3"
+      sha256 "68372b66029335eca34f5d1732a2c8119670fa0d90c4be83804cebbf20303040"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
       url "https://github.com/DecapodLabs/decapod/releases/download/v#{version}/decapod-aarch64-unknown-linux-gnu.tar.xz"
-      sha256 "106c17bb2b5624237761efa72c55559bf9f7e665b2f2cbc611abc1fab8a87c3b"
+      sha256 "d18b5d8dddffb573f0aeb4427b213e545603921339158ebca9a01fdeffa125ab"
     else
       url "https://github.com/DecapodLabs/decapod/releases/download/v#{version}/decapod-x86_64-unknown-linux-gnu.tar.xz"
-      sha256 "a8ddac02ef901d2c95e4fd3c319ce56309e2a3fc7ee2575582f3611fab2a0b90"
+      sha256 "aed376709eabf4872dd371b730581ad7742ded06601e99ab64b9f46be620a6ac"
     end
   end
 
