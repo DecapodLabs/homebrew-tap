@@ -24,12 +24,18 @@ class Decapod < Formula
     end
   end
 
+  depends_on "decapodlabs/tap/memoria"
+
   def install
     bin.install "decapod"
   end
 
   test do
+    require "json"
+
     assert_match "Decapod version: #{version}\n", shell_output("#{bin}/decapod system version")
+    memoria_info = JSON.parse(shell_output("#{Formula["decapodlabs/tap/memoria"].opt_bin}/memoria --version"))
+    assert_equal "memoria", memoria_info.fetch("name")
     system bin/"decapod", "init", "--headless"
     assert_path_exists testpath/".decapod/config.toml"
     assert_path_exists testpath/"AGENTS.md"

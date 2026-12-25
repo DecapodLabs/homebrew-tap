@@ -33,13 +33,15 @@ Install the native command you need on Apple Silicon, Intel macOS, or ARM64/x86-
 ```sh
 brew install DecapodLabs/tap/decapod
 decapod system version
+memoria --version
 brew test DecapodLabs/tap/decapod
 
+# Or install standalone Memoria independently:
 brew install DecapodLabs/tap/memoria
 memoria --version
 ```
 
-Run `brew update` and `brew upgrade decapod` to upgrade, or `brew uninstall decapod` to remove the command. Use `memoria` for the same operations on Memoria.
+Installing `DecapodLabs/tap/decapod` automatically installs `DecapodLabs/tap/memoria` as a tap dependency (with zero link conflicts), so every Homebrew Decapod installation comes with the latest tapped Memoria CLI. Run `brew update` and `brew upgrade decapod` to upgrade, or `brew uninstall decapod` to remove the command. Use `memoria` for the same operations on Memoria.
 
 The tap reconciles the latest stable GitHub releases every 15 minutes (targeting <60-minute unattended propagation) and also accepts verified `release-published` dispatches; an independent read-only freshness monitor (`Monitor tap freshness`) checks schedule cadence and distinguishes unavailable upstream assets from missed triggers. Each formula advances only when all four downloads match GitHub asset digests and the project's published checksums. Writer updates are serialized separately from the four-platform read-only verification matrix so queued macOS runners do not block the next verified formula update. Replaced assets at the same version require investigation.
 
@@ -66,7 +68,7 @@ brew install darkmatter
 
 | Formula | Version | Platforms | Description | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| [**`decapod`**](./Formula/decapod.rb) | `0.201.2` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
+| [**`decapod`**](./Formula/decapod.rb) | `0.201.2` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents (automatically installs `decapodlabs/tap/memoria`) — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
 | [**`memoria`**](./Formula/memoria.rb) | `0.2.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Git-native, agent-operated personal knowledge graph | [`DecapodLabs/memoria`](https://github.com/DecapodLabs/memoria/releases) |
 | [**`darkmatter`**](./Formula/darkmatter.rb) | `5.2.10` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
 
