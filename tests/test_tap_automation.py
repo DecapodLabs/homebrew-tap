@@ -442,6 +442,42 @@ class FormulaPackagingContractTests(unittest.TestCase):
             self.assertEqual(len(hashes), 4, app)
             self.assertIn("test do", text)
 
+    def test_decapod_formula_depends_on_memoria_without_link_conflicts(self):
+        text = (REPO_ROOT / "Formula" / "decapod.rb").read_text()
+        self.assertIn(sync.DECAPOD_MEMORIA_DEP, text)
+        self.assertIn('bin.install "decapod"', text)
+        self.assertNotIn('bin.install "memoria"', text)
+        self.assertIn('Formula["decapodlabs/tap/memoria"].opt_bin', text)
+
+        native_test = (REPO_ROOT / "scripts" / "test-native.sh").read_text()
+        self.assertIn('test "$(command -v memoria)" = "$(brew --prefix)/bin/memoria"', native_test)
+
+    def test_sync_preserves_and_enforces_decapod_memoria_dependency(self):
+        with TemporaryDirectory() as tmp:
+            fdir = Path(tmp) / "Formula"
+            _seed_formula(fdir, "decapod", "0.200.0")
+            rel, files = _make_release("decapod", "0.201.0")
+            changed = sync.sync(
+                "decapod",
+                formula_dir=fdir,
+                fetch_releases=lambda _: [rel],
+                download_release=_write_files({"v0.201.0": files}),
+            )
+            self.assertTrue(changed)
+            updated = (fdir / "decapod.rb").read_text()
+            self.assertIn(sync.DECAPOD_MEMORIA_DEP, updated)
+
+            # Removing the dependency causes reconciliation to fail closed.
+            (fdir / "decapod.rb").write_text(updated.replace(f"  {sync.DECAPOD_MEMORIA_DEP}\n", ""))
+            rel2, files2 = _make_release("decapod", "0.202.0")
+            with self.assertRaisesRegex(ValueError, "must declare"):
+                sync.sync(
+                    "decapod",
+                    formula_dir=fdir,
+                    fetch_releases=lambda _: [rel2],
+                    download_release=_write_files({"v0.202.0": files2}),
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

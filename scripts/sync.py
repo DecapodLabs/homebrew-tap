@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 APPS = ("decapod", "memoria")
+DECAPOD_MEMORIA_DEP = 'depends_on "decapodlabs/tap/memoria"'
 TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin",
            "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
 SHA256_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -118,6 +119,15 @@ def reconcile(app, release, directory, formula_dir=Path("Formula")):
         formula, count = re.subn(pattern, lambda m: m[1] + digest + '"', formula)
         require(count == 1, target)
     formula = formula.replace(f'version "{old}"', f'version "{tag[1:]}"')
+    if app == "decapod":
+        require(
+            DECAPOD_MEMORIA_DEP in formula,
+            f"Formula/decapod.rb must declare {DECAPOD_MEMORIA_DEP}",
+        )
+        require(
+            'bin.install "memoria"' not in formula,
+            'Formula/decapod.rb must not install "memoria" directly (use depends_on to avoid link conflicts)',
+        )
     if formula != original:
         require(new > version(old), "Same-version artifact changed")
         path.write_text(formula)
