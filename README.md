@@ -91,16 +91,17 @@ brew install darkmatter
 [`release-graph.json`](./release-graph.json) defines the canonical public DecapodLabs dependency DAG evaluated by [`scripts/cascade.py`](./scripts/cascade.py) and `.github/workflows/cascade.yml`:
 
 ```text
-Tier 0:  memoria ─────────────────────┬─────────────────────┬──────────────┐
-         amnion ──────────────────────┼─────────────────┐   │              │
-Tier 1:  decapod (pins memoria-core) ─┼──────┬──────────┼───┼──────────────┤
-Tier 2:  pincher (pins decapod) ──────┴──────┼──────────┤   │              │
-Tier 3:  darkmatter (diamond barrier: pincher embeds == decapod) ──────────┤
-Tier 4:  homebrew-tap (Formula/{memoria,decapod,darkmatter}.rb) ◄──────────┘
+Tier 0:  dactyl ──────────────────────┐
+         amnion ──────────────────────┼───────────────────────┐
+Tier 1:  memoria (pins dactyl-db) ◄───┴─┬───────────────┬─────┼────────┐
+Tier 2:  decapod (diamond: memoria embeds == dactyl) ◄──┼─┬───┼────────┤
+Tier 3:  pincher (pins decapod) ◄───────────────────────┴─┼───┤        │
+Tier 4:  darkmatter (diamonds: pincher==decapod, decapod==memoria) ◄───┼─┐
+Tier 5:  homebrew-tap (Formula/{memoria,decapod,darkmatter}.rb) ◄──────┴─┘
 ```
 
 - **Strict upstream verification:** Every release must be complete on both `crates.io` (when published as crates) and GitHub Releases with all required assets and `sha256:` digests before becoming eligible to cascade.
-- **Diamond barrier:** `darkmatter` stays in `waiting_on_diamond` until `pincher`'s latest verified release embeds the exact latest `decapod` version, preventing skew between bundled `pincher` and `decapod` runtimes.
+- **Diamond barriers:** `decapod` stays in `waiting_on_diamond` until `memoria`'s latest verified release embeds the exact latest `dactyl` version (preventing direct `dactyl -> decapod` skew), and `darkmatter` stays in `waiting_on_diamond` until both `decapod` embeds the latest `memoria` and `pincher` embeds the latest `decapod`.
 - **Local CLI inspection:**
 
 ```bash

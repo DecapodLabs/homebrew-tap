@@ -4,12 +4,14 @@ import copy
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -122,11 +124,46 @@ class FakeFetcher(cascade.CascadeFetcher):
         }
 
 
+def _memoria_core_cargo(dactyl_ver: str) -> str:
+    return (
+        '[package]\nname = "memoria-core"\nversion.workspace = true\n'
+        '[dependencies]\n'
+        f'dactyl-db = {{ version = "={dactyl_ver}", default-features = false, optional = true }}\n'
+    )
+
+
+def _decapod_cargo(ver: str, memoria_ver: str, dactyl_ver: str) -> str:
+    return (
+        f'[package]\nname = "decapod"\nversion = "{ver}"\n'
+        '[dependencies]\n'
+        f'dactyl-db = {{ version = "={dactyl_ver}", features = ["sqlite", "neon"] }}\n'
+        f'memoria-core = "={memoria_ver}"\n'
+    )
+
+
+def _pincher_cargo(ver: str, decapod_ver: str) -> str:
+    return (
+        f'[package]\nname = "pincher"\nversion = "{ver}"\n'
+        '[dependencies]\n'
+        f'decapod_kernel = {{ package = "decapod", version = "={decapod_ver}", default-features = false }}\n'
+    )
+
+
+def _darkmatter_build_script(pincher_ver: str, amnion_ver: str, decapod_ver: str, memoria_ver: str) -> str:
+    return (
+        f'PINCHER_VERSION="${{PINCHER_VERSION:-{pincher_ver}}}"\n'
+        f'AMNION_VERSION="${{AMNION_VERSION:-{amnion_ver}}}"\n'
+        f'DECAPOD_VERSION="${{DECAPOD_VERSION:-{decapod_ver}}}"\n'
+        f'MEMORIA_VERSION="${{MEMORIA_VERSION:-{memoria_ver}}}"\n'
+    )
+
+
 def _build_converged_fixture(graph: dict):
-    """Build a fully converged ecosystem snapshot across all 6 public repos."""
+    """Build a fully converged ecosystem snapshot across all 7 repos in the cascade DAG."""
     versions = {
-        "memoria": "0.2.0",
+        "dactyl": "0.30.0",
         "amnion": "0.5.0",
+        "memoria": "0.2.0",
         "decapod": "0.203.0",
         "pincher": "0.6.0",
         "darkmatter": "5.4.0",
@@ -136,30 +173,25 @@ def _build_converged_fixture(graph: dict):
         for pkg, ver in versions.items()
     }
     crates = {
+        "dactyl-db": versions["dactyl"],
         "memoria-core": versions["memoria"],
         "memoria-ai": versions["memoria"],
         "amnion-ai": versions["amnion"],
         "decapod": versions["decapod"],
         "pincher": versions["pincher"],
     }
+    memoria_cargo = _memoria_core_cargo(versions["dactyl"])
+    decapod_cargo = _decapod_cargo(versions["decapod"], versions["memoria"], versions["dactyl"])
+    pincher_cargo = _pincher_cargo(versions["pincher"], versions["decapod"])
     files = {
-        ("DecapodLabs/decapod", "Cargo.toml", None): (
-            f'[package]\nname = "decapod"\nversion = "{versions["decapod"]}"\n'
-            f'[dependencies]\nmemoria-core = "={versions["memoria"]}"\n'
-        ),
-        ("DecapodLabs/pincher", "Cargo.toml", None): (
-            f'[package]\nname = "pincher"\nversion = "{versions["pincher"]}"\n'
-            f'[dependencies]\ndecapod_kernel = {{ package = "decapod", version = "={versions["decapod"]}", default-features = false }}\n'
-        ),
-        ("DecapodLabs/pincher", "Cargo.toml", f"v{versions['pincher']}"): (
-            f'[package]\nname = "pincher"\nversion = "{versions["pincher"]}"\n'
-            f'[dependencies]\ndecapod_kernel = {{ package = "decapod", version = "={versions["decapod"]}", default-features = false }}\n'
-        ),
-        ("DecapodLabs/darkmatter", "scripts/build-release.sh", None): (
-            f'PINCHER_VERSION="${{PINCHER_VERSION:-{versions["pincher"]}}}"\n'
-            f'AMNION_VERSION="${{AMNION_VERSION:-{versions["amnion"]}}}"\n'
-            f'DECAPOD_VERSION="${{DECAPOD_VERSION:-{versions["decapod"]}}}"\n'
-            f'MEMORIA_VERSION="${{MEMORIA_VERSION:-{versions["memoria"]}}}"\n'
+        ("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", None): memoria_cargo,
+        ("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", f"v{versions['memoria']}"): memoria_cargo,
+        ("DecapodLabs/decapod", "Cargo.toml", None): decapod_cargo,
+        ("DecapodLabs/decapod", "Cargo.toml", f"v{versions['decapod']}"): decapod_cargo,
+        ("DecapodLabs/pincher", "Cargo.toml", None): pincher_cargo,
+        ("DecapodLabs/pincher", "Cargo.toml", f"v{versions['pincher']}"): pincher_cargo,
+        ("DecapodLabs/darkmatter", "scripts/build-release.sh", None): _darkmatter_build_script(
+            versions["pincher"], versions["amnion"], versions["decapod"], versions["memoria"]
         ),
         ("DecapodLabs/homebrew-tap", "Formula/memoria.rb", None): (
             f'class Memoria < Formula\n  version "{versions["memoria"]}"\nend\n'
@@ -184,14 +216,32 @@ class GraphValidationTests(unittest.TestCase):
         topo = cascade.validate_graph(self.graph)
         self.assertEqual(
             topo,
-            ["amnion", "memoria", "decapod", "pincher", "darkmatter", "homebrew-tap"],
+            ["amnion", "dactyl", "memoria", "decapod", "pincher", "darkmatter", "homebrew-tap"],
         )
-        # Verify topological order respects every dependency edge.
+        # Verify topological order respects every dependency edge and tier monotonicity.
         index = {pkg: i for i, pkg in enumerate(topo)}
         for pkg, spec in self.graph["packages"].items():
             for dep in spec["depends_on"]:
                 self.assertLess(index[dep], index[pkg])
                 self.assertLess(self.graph["packages"][dep]["tier"], spec["tier"])
+
+        # Verify strict chain: dactyl -> memoria -> decapod (no direct dactyl -> decapod edge).
+        self.assertEqual(self.graph["packages"]["dactyl"]["downstream"], ["memoria"])
+        self.assertEqual(self.graph["packages"]["memoria"]["depends_on"], ["dactyl"])
+        self.assertEqual(self.graph["packages"]["decapod"]["depends_on"], ["memoria"])
+        self.assertIn("dactyl", self.graph["packages"]["decapod"]["pins"])
+        self.assertIn("dactyl", self.graph["packages"]["decapod"]["embedded_deps"])
+        self.assertEqual(
+            self.graph["packages"]["decapod"]["diamond_invariants"],
+            [{"dep": "memoria", "embedded": "dactyl", "must_equal": "dactyl"}],
+        )
+        self.assertEqual(
+            self.graph["packages"]["darkmatter"]["diamond_invariants"],
+            [
+                {"dep": "pincher", "embedded": "decapod", "must_equal": "decapod"},
+                {"dep": "decapod", "embedded": "memoria", "must_equal": "memoria"},
+            ],
+        )
 
     def test_rejects_cycles_via_kahn_topological_sort(self):
         cyclic = copy.deepcopy(self.graph)
@@ -219,7 +269,7 @@ class GraphValidationTests(unittest.TestCase):
 
     def test_rejects_tier_monotonicity_violation(self):
         bad_tier = copy.deepcopy(self.graph)
-        bad_tier["packages"]["pincher"]["tier"] = 1  # Same as decapod (tier 1)
+        bad_tier["packages"]["pincher"]["tier"] = 2  # Same as decapod (tier 2)
         with self.assertRaisesRegex(cascade.GraphValidationError, "Tier monotonicity violated"):
             cascade.validate_graph(bad_tier)
 
@@ -235,6 +285,45 @@ class GraphValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(cascade.GraphValidationError, "schema_version"):
             cascade.validate_graph(bad)
 
+    def test_validates_transitive_pins_and_rejects_unguarded_or_unrelated_transitive_pins(self):
+        # 1) Removing the guarding diamond_invariant while keeping transitive pin fails closed.
+        unguarded = copy.deepcopy(self.graph)
+        unguarded["packages"]["decapod"]["diamond_invariants"] = []
+        with self.assertRaisesRegex(cascade.GraphValidationError, "without a guarding diamond_invariant"):
+            cascade.validate_graph(unguarded)
+
+        # 2) Transitive pin for a non-ancestor package (e.g., amnion on decapod) fails closed.
+        unrelated = copy.deepcopy(self.graph)
+        unrelated["packages"]["decapod"]["pins"]["amnion"] = {
+            "file": "Cargo.toml",
+            "kind": "cargo_dep",
+            "key": "amnion-ai",
+        }
+        with self.assertRaisesRegex(cascade.GraphValidationError, "not in depends_on or transitive ancestors"):
+            cascade.validate_graph(unrelated)
+
+        # 3) Diamond invariant must_equal not an ancestor of dep fails closed.
+        bad_inv = copy.deepcopy(self.graph)
+        bad_inv["packages"]["decapod"]["diamond_invariants"][0]["must_equal"] = "amnion"
+        with self.assertRaisesRegex(cascade.GraphValidationError, "neither in depends_on nor an ancestor"):
+            cascade.validate_graph(bad_inv)
+
+        # 4) Diamond invariant transitive must_equal missing from pins fails closed.
+        missing_pin = copy.deepcopy(self.graph)
+        del missing_pin["packages"]["decapod"]["pins"]["dactyl"]
+        with self.assertRaisesRegex(cascade.GraphValidationError, "requires a pin spec"):
+            cascade.validate_graph(missing_pin)
+
+        # 5) embedded_deps referencing an unpinned non-dependency fails closed.
+        bad_emb = copy.deepcopy(self.graph)
+        bad_emb["packages"]["decapod"]["embedded_deps"]["amnion"] = {
+            "file": "Cargo.toml",
+            "kind": "cargo_dep",
+            "key": "amnion-ai",
+        }
+        with self.assertRaisesRegex(cascade.GraphValidationError, "embedded_deps references 'amnion'"):
+            cascade.validate_graph(bad_emb)
+
     def test_cli_validate_command_succeeds(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -243,10 +332,22 @@ class GraphValidationTests(unittest.TestCase):
         parsed = json.loads(buf.getvalue())
         self.assertTrue(parsed["valid"])
         self.assertEqual(parsed["schema_version"], 1)
-        self.assertEqual(parsed["package_count"], 6)
+        self.assertEqual(parsed["package_count"], 7)
         self.assertEqual(
             parsed["topological_order"],
-            ["amnion", "memoria", "decapod", "pincher", "darkmatter", "homebrew-tap"],
+            ["amnion", "dactyl", "memoria", "decapod", "pincher", "darkmatter", "homebrew-tap"],
+        )
+        self.assertEqual(
+            parsed["tiers"],
+            {
+                "amnion": 0,
+                "dactyl": 0,
+                "memoria": 1,
+                "decapod": 2,
+                "pincher": 3,
+                "darkmatter": 4,
+                "homebrew-tap": 5,
+            },
         )
 
 
@@ -268,6 +369,9 @@ class UpstreamCompletenessTests(unittest.TestCase):
         )
         fetcher.releases["DecapodLabs/decapod"] = [incomplete_dec]
         fetcher.crates["decapod"] = "0.204.0"
+        fetcher.files[("DecapodLabs/decapod", "Cargo.toml", "v0.204.0")] = _decapod_cargo(
+            "0.204.0", "0.2.0", "0.30.0"
+        )
 
         report = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
         by_pkg = {n["package"]: n for n in report["nodes"]}
@@ -290,6 +394,9 @@ class UpstreamCompletenessTests(unittest.TestCase):
         complete_gh_dec = _make_package_release("decapod", "0.204.0", self.graph)
         fetcher.releases["DecapodLabs/decapod"] = [complete_gh_dec]
         fetcher.crates["decapod"] = "0.203.0"
+        fetcher.files[("DecapodLabs/decapod", "Cargo.toml", "v0.204.0")] = _decapod_cargo(
+            "0.204.0", "0.2.0", "0.30.0"
+        )
 
         report = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
         by_pkg = {n["package"]: n for n in report["nodes"]}
@@ -297,6 +404,25 @@ class UpstreamCompletenessTests(unittest.TestCase):
         self.assertEqual(by_pkg["decapod"]["status"], "upstream_incomplete")
         self.assertIn("crates.io incomplete", by_pkg["decapod"]["reason"])
         self.assertEqual(by_pkg["pincher"]["status"], "upstream_incomplete")
+        self.assertEqual(cascade.build_dispatch_plan(report)["actions"], [])
+
+    def test_incomplete_dactyl_release_blocks_memoria_and_decapod(self):
+        _, fetcher = _build_converged_fixture(self.graph)
+        # dactyl GitHub release v0.30.1 published, but dactyl-db on crates.io is still 0.30.0.
+        fetcher.releases["DecapodLabs/dactyl"] = [
+            _make_package_release("dactyl", "0.30.1", self.graph)
+        ]
+        fetcher.crates["dactyl-db"] = "0.30.0"
+
+        report = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        by_pkg = {n["package"]: n for n in report["nodes"]}
+
+        self.assertEqual(by_pkg["dactyl"]["status"], "upstream_incomplete")
+        self.assertEqual(by_pkg["memoria"]["status"], "upstream_incomplete")
+        self.assertEqual(by_pkg["decapod"]["status"], "upstream_incomplete")
+        # Independent already-converged downstream nodes remain converged.
+        self.assertEqual(by_pkg["pincher"]["status"], "converged")
+        self.assertEqual(by_pkg["darkmatter"]["status"], "converged")
         self.assertEqual(cascade.build_dispatch_plan(report)["actions"], [])
 
     def test_unrelated_branch_incomplete_does_not_block_independent_ready_node(self):
@@ -311,6 +437,9 @@ class UpstreamCompletenessTests(unittest.TestCase):
             _make_package_release("decapod", "0.204.0", self.graph)
         ]
         fetcher.crates["decapod"] = "0.204.0"
+        fetcher.files[("DecapodLabs/decapod", "Cargo.toml", "v0.204.0")] = _decapod_cargo(
+            "0.204.0", "0.2.0", "0.30.0"
+        )
 
         report = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
         by_pkg = {n["package"]: n for n in report["nodes"]}
@@ -323,7 +452,7 @@ class UpstreamCompletenessTests(unittest.TestCase):
 
 
 class DiamondBarrierTests(unittest.TestCase):
-    """Verify diamond barrier hold when decapod advances and release once pincher rebuilds."""
+    """Verify diamond barrier holds across dactyl -> memoria -> decapod -> pincher -> darkmatter."""
 
     def setUp(self):
         self.graph, self.graph_sha = cascade.load_graph(REPO_ROOT / "release-graph.json")
@@ -332,12 +461,15 @@ class DiamondBarrierTests(unittest.TestCase):
     def test_diamond_barrier_holds_darkmatter_until_pincher_embeds_new_decapod(self):
         _, fetcher = _build_converged_fixture(self.graph)
 
-        # Step 1: Decapod publishes verified v0.204.0 (GitHub + crates.io).
+        # Step 1: Decapod publishes verified v0.204.0 (GitHub + crates.io, still embedding memoria 0.2.0).
         # Pincher v0.6.0 still embeds decapod 0.203.0!
         fetcher.releases["DecapodLabs/decapod"] = [
             _make_package_release("decapod", "0.204.0", self.graph)
         ]
         fetcher.crates["decapod"] = "0.204.0"
+        dec_cargo_204 = _decapod_cargo("0.204.0", "0.2.0", "0.30.0")
+        fetcher.files[("DecapodLabs/decapod", "Cargo.toml", None)] = dec_cargo_204
+        fetcher.files[("DecapodLabs/decapod", "Cargo.toml", "v0.204.0")] = dec_cargo_204
 
         report_hold = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
         by_pkg = {n["package"]: n for n in report_hold["nodes"]}
@@ -346,11 +478,13 @@ class DiamondBarrierTests(unittest.TestCase):
         self.assertEqual(by_pkg["pincher"]["status"], "ready_to_upgrade")
         self.assertEqual(by_pkg["pincher"]["target_deps"], {"decapod": "0.204.0"})
 
-        # Darkmatter MUST hold at the diamond barrier!
+        # Darkmatter MUST hold at the pincher->decapod diamond barrier!
         self.assertEqual(by_pkg["darkmatter"]["status"], "waiting_on_diamond")
         self.assertIn("waiting for pincher to rebuild against decapod 0.204.0", by_pkg["darkmatter"]["reason"])
         self.assertIn("pincher v0.6.0 embeds decapod 0.203.0", by_pkg["darkmatter"]["reason"])
-        self.assertFalse(by_pkg["darkmatter"]["diamond_checks"][0]["passed"])
+        dm_checks = {c["dep"]: c for c in by_pkg["darkmatter"]["diamond_checks"]}
+        self.assertFalse(dm_checks["pincher"]["passed"])
+        self.assertTrue(dm_checks["decapod"]["passed"])
 
         # Dispatch plan includes pincher and homebrew-tap (for decapod), NEVER darkmatter!
         plan_hold = cascade.build_dispatch_plan(report_hold)
@@ -363,10 +497,7 @@ class DiamondBarrierTests(unittest.TestCase):
             _make_package_release("pincher", "0.7.0", self.graph)
         ]
         fetcher.crates["pincher"] = "0.7.0"
-        pincher_cargo_070 = (
-            '[package]\nname = "pincher"\nversion = "0.7.0"\n'
-            '[dependencies]\ndecapod_kernel = { package = "decapod", version = "=0.204.0", default-features = false }\n'
-        )
+        pincher_cargo_070 = _pincher_cargo("0.7.0", "0.204.0")
         fetcher.files[("DecapodLabs/pincher", "Cargo.toml", None)] = pincher_cargo_070
         fetcher.files[("DecapodLabs/pincher", "Cargo.toml", "v0.7.0")] = pincher_cargo_070
 
@@ -374,9 +505,9 @@ class DiamondBarrierTests(unittest.TestCase):
         by_pkg2 = {n["package"]: n for n in report_release["nodes"]}
 
         self.assertEqual(by_pkg2["pincher"]["status"], "converged")
-        # Diamond barrier releases immediately — darkmatter is now ready_to_upgrade!
+        # Both diamond barriers pass — darkmatter is now ready_to_upgrade!
         self.assertEqual(by_pkg2["darkmatter"]["status"], "ready_to_upgrade")
-        self.assertTrue(by_pkg2["darkmatter"]["diamond_checks"][0]["passed"])
+        self.assertTrue(all(c["passed"] for c in by_pkg2["darkmatter"]["diamond_checks"]))
         self.assertEqual(
             by_pkg2["darkmatter"]["stale_deps"],
             {
@@ -401,9 +532,167 @@ class DiamondBarrierTests(unittest.TestCase):
         self.assertEqual(dm_actions[0]["event_type"], "upstream-release-published")
         self.assertEqual(dm_actions[0]["client_payload"]["graph_sha"], self.graph_sha)
 
+    def test_full_six_tier_strict_cascade_dactyl_through_homebrew_tap(self):
+        """Walk the full strict chain: dactyl -> memoria -> decapod -> {pincher -> darkmatter, darkmatter} -> homebrew-tap."""
+        _, fetcher = _build_converged_fixture(self.graph)
+
+        # --- Tier 0 -> Tier 1: dactyl publishes 0.30.1 ---
+        fetcher.releases["DecapodLabs/dactyl"] = [
+            _make_package_release("dactyl", "0.30.1", self.graph)
+        ]
+        fetcher.crates["dactyl-db"] = "0.30.1"
+
+        r1 = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        by1 = {n["package"]: n for n in r1["nodes"]}
+        self.assertEqual(by1["dactyl"]["status"], "converged")
+        self.assertEqual(by1["memoria"]["status"], "ready_to_upgrade")
+        self.assertEqual(by1["memoria"]["stale_deps"], {"dactyl": {"from": "0.30.0", "to": "0.30.1"}})
+        # decapod holds at its transitive diamond barrier — NO direct dactyl -> decapod dispatch!
+        self.assertEqual(by1["decapod"]["status"], "waiting_on_diamond")
+        self.assertIn("waiting for memoria to rebuild against dactyl 0.30.1", by1["decapod"]["reason"])
+        self.assertEqual(by1["decapod"]["transitive_pins"], ["dactyl"])
+        self.assertEqual(by1["pincher"]["status"], "converged")
+        self.assertEqual(by1["darkmatter"]["status"], "converged")
+        self.assertEqual(by1["homebrew-tap"]["status"], "converged")
+        self.assertEqual([a["package"] for a in cascade.build_dispatch_plan(r1)["actions"]], ["memoria"])
+
+        # --- Negative guard: memoria bumps to 0.3.0 WITHOUT bumping dactyl-db -> decapod STILL holds ---
+        fetcher.releases["DecapodLabs/memoria"] = [
+            _make_package_release("memoria", "0.3.0", self.graph)
+        ]
+        fetcher.crates["memoria-core"] = "0.3.0"
+        fetcher.crates["memoria-ai"] = "0.3.0"
+        mem_still_old_dactyl = _memoria_core_cargo("0.30.0")
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", None)] = mem_still_old_dactyl
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", "v0.3.0")] = mem_still_old_dactyl
+
+        r1b = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        by1b = {n["package"]: n for n in r1b["nodes"]}
+        self.assertEqual(by1b["decapod"]["status"], "waiting_on_diamond")
+        self.assertIn("memoria v0.3.0 embeds dactyl 0.30.0", by1b["decapod"]["reason"])
+        self.assertNotIn("decapod", [a["package"] for a in cascade.build_dispatch_plan(r1b)["actions"]])
+
+        # --- Tier 1 -> Tier 2: memoria rebuilds as 0.3.1 embedding dactyl 0.30.1 ---
+        fetcher.releases["DecapodLabs/memoria"] = [
+            _make_package_release("memoria", "0.3.1", self.graph)
+        ]
+        fetcher.crates["memoria-core"] = "0.3.1"
+        fetcher.crates["memoria-ai"] = "0.3.1"
+        mem_new_dactyl = _memoria_core_cargo("0.30.1")
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", None)] = mem_new_dactyl
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", "v0.3.1")] = mem_new_dactyl
+
+        r2 = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        by2 = {n["package"]: n for n in r2["nodes"]}
+        self.assertEqual(by2["memoria"]["status"], "converged")
+        self.assertEqual(by2["decapod"]["status"], "ready_to_upgrade")
+        self.assertTrue(by2["decapod"]["diamond_checks"][0]["passed"])
+        self.assertEqual(
+            by2["decapod"]["stale_deps"],
+            {
+                "memoria": {"from": "0.2.0", "to": "0.3.1"},
+                "dactyl": {"from": "0.30.0", "to": "0.30.1"},
+            },
+        )
+        self.assertEqual(
+            by2["decapod"]["target_deps"],
+            {"memoria": "0.3.1", "dactyl": "0.30.1"},
+        )
+        # darkmatter MUST hold until decapod rebuilds against memoria 0.3.1!
+        self.assertEqual(by2["darkmatter"]["status"], "waiting_on_diamond")
+        self.assertIn("waiting for decapod to rebuild against memoria 0.3.1", by2["darkmatter"]["reason"])
+        # homebrew-tap can sync Formula/memoria.rb immediately.
+        self.assertEqual(by2["homebrew-tap"]["status"], "ready_to_upgrade")
+        self.assertEqual(
+            [a["package"] for a in cascade.build_dispatch_plan(r2)["actions"]],
+            ["decapod", "homebrew-tap"],
+        )
+
+        # Markdown status displays decapod's transitive dactyl pin transition too.
+        md2 = cascade.format_status_markdown(r2)
+        self.assertIn("`dactyl=0.30.0`→`0.30.1`", md2)
+        self.assertIn("`memoria=0.2.0`→`0.3.1`", md2)
+
+        # --- Tier 2 -> Tier 3: decapod rebuilds as 0.204.0 embedding memoria 0.3.1 & dactyl 0.30.1 ---
+        fetcher.releases["DecapodLabs/decapod"] = [
+            _make_package_release("decapod", "0.204.0", self.graph)
+        ]
+        fetcher.crates["decapod"] = "0.204.0"
+        dec_new = _decapod_cargo("0.204.0", "0.3.1", "0.30.1")
+        fetcher.files[("DecapodLabs/decapod", "Cargo.toml", None)] = dec_new
+        fetcher.files[("DecapodLabs/decapod", "Cargo.toml", "v0.204.0")] = dec_new
+        # Sync memoria formula on homebrew-tap.
+        fetcher.files[("DecapodLabs/homebrew-tap", "Formula/memoria.rb", None)] = (
+            'class Memoria < Formula\n  version "0.3.1"\nend\n'
+        )
+
+        r3 = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        by3 = {n["package"]: n for n in r3["nodes"]}
+        self.assertEqual(by3["decapod"]["status"], "converged")
+        self.assertEqual(by3["pincher"]["status"], "ready_to_upgrade")
+        # darkmatter's decapod->memoria diamond now passes, but pincher->decapod still holds!
+        self.assertEqual(by3["darkmatter"]["status"], "waiting_on_diamond")
+        dm3_checks = {c["dep"]: c for c in by3["darkmatter"]["diamond_checks"]}
+        self.assertTrue(dm3_checks["decapod"]["passed"])
+        self.assertFalse(dm3_checks["pincher"]["passed"])
+        self.assertEqual(
+            [a["package"] for a in cascade.build_dispatch_plan(r3)["actions"]],
+            ["pincher", "homebrew-tap"],
+        )
+
+        # --- Tier 3 -> Tier 4: pincher rebuilds as 0.7.0 embedding decapod 0.204.0 ---
+        fetcher.releases["DecapodLabs/pincher"] = [
+            _make_package_release("pincher", "0.7.0", self.graph)
+        ]
+        fetcher.crates["pincher"] = "0.7.0"
+        pincher_new = _pincher_cargo("0.7.0", "0.204.0")
+        fetcher.files[("DecapodLabs/pincher", "Cargo.toml", None)] = pincher_new
+        fetcher.files[("DecapodLabs/pincher", "Cargo.toml", "v0.7.0")] = pincher_new
+        fetcher.files[("DecapodLabs/homebrew-tap", "Formula/decapod.rb", None)] = (
+            'class Decapod < Formula\n  version "0.204.0"\nend\n'
+        )
+
+        r4 = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        by4 = {n["package"]: n for n in r4["nodes"]}
+        self.assertEqual(by4["pincher"]["status"], "converged")
+        self.assertEqual(by4["darkmatter"]["status"], "ready_to_upgrade")
+        self.assertTrue(all(c["passed"] for c in by4["darkmatter"]["diamond_checks"]))
+        self.assertEqual(
+            by4["darkmatter"]["stale_deps"],
+            {
+                "decapod": {"from": "0.203.0", "to": "0.204.0"},
+                "pincher": {"from": "0.6.0", "to": "0.7.0"},
+                "memoria": {"from": "0.2.0", "to": "0.3.1"},
+            },
+        )
+        self.assertEqual([a["package"] for a in cascade.build_dispatch_plan(r4)["actions"]], ["darkmatter"])
+
+        # --- Tier 4 -> Tier 5: darkmatter releases 5.5.0 ---
+        fetcher.releases["DecapodLabs/darkmatter-releases"] = [
+            _make_package_release("darkmatter", "5.5.0", self.graph)
+        ]
+        fetcher.files[("DecapodLabs/darkmatter", "scripts/build-release.sh", None)] = (
+            _darkmatter_build_script("0.7.0", "0.5.0", "0.204.0", "0.3.1")
+        )
+
+        r5 = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        by5 = {n["package"]: n for n in r5["nodes"]}
+        self.assertEqual(by5["darkmatter"]["status"], "converged")
+        self.assertEqual(by5["homebrew-tap"]["status"], "ready_to_upgrade")
+        self.assertEqual([a["package"] for a in cascade.build_dispatch_plan(r5)["actions"]], ["homebrew-tap"])
+
+        # --- Tier 5 converged: homebrew-tap updates Formula/darkmatter.rb ---
+        fetcher.files[("DecapodLabs/homebrew-tap", "Formula/darkmatter.rb", None)] = (
+            'class Darkmatter < Formula\n  version "5.5.0"\nend\n'
+        )
+        r6 = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        for node in r6["nodes"]:
+            self.assertEqual(node["status"], "converged", node["package"])
+        self.assertEqual(cascade.build_dispatch_plan(r6)["actions"], [])
+
 
 class IdempotencyAndDispatchTests(unittest.TestCase):
-    """Verify converged no-op, dry-run, apply payloads, and token scope diagnostics."""
+    """Verify converged no-op, dry-run, apply payloads, and per-target token diagnostics."""
 
     def setUp(self):
         self.graph, self.graph_sha = cascade.load_graph(REPO_ROOT / "release-graph.json")
@@ -430,16 +719,22 @@ class IdempotencyAndDispatchTests(unittest.TestCase):
 
     def test_dispatch_dry_run_apply_missing_token_and_insufficient_scope(self):
         _, fetcher = _build_converged_fixture(self.graph)
-        # Advance memoria to 0.3.0 so decapod is ready_to_upgrade.
+        # Advance memoria to 0.3.0 (still embedding dactyl 0.30.0) so decapod and homebrew-tap are ready.
         fetcher.releases["DecapodLabs/memoria"] = [
             _make_package_release("memoria", "0.3.0", self.graph)
         ]
         fetcher.crates["memoria-core"] = "0.3.0"
         fetcher.crates["memoria-ai"] = "0.3.0"
+        mem_030 = _memoria_core_cargo("0.30.0")
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", None)] = mem_030
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", "v0.3.0")] = mem_030
 
         report = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
         plan = cascade.build_dispatch_plan(report)
-        self.assertIn("decapod", [a["package"] for a in plan["actions"]])
+        planned_pkgs = [a["package"] for a in plan["actions"]]
+        self.assertEqual(planned_pkgs, ["decapod", "homebrew-tap"])
+        # darkmatter must wait for decapod to embed memoria 0.3.0.
+        self.assertEqual([w["package"] for w in plan["waiting_on_diamond"]], ["darkmatter"])
 
         # 1) Dry-run emits zero API calls.
         dry = cascade.execute_dispatch(plan, fetcher, apply=False, token="tok_test")
@@ -465,21 +760,60 @@ class IdempotencyAndDispatchTests(unittest.TestCase):
         by_repo = {r["repo"]: r for r in applied["results"]}
         self.assertEqual(by_repo["DecapodLabs/decapod"]["status"], "skipped_insufficient_scope")
         self.assertEqual(by_repo["DecapodLabs/decapod"]["http_status"], 403)
-        self.assertEqual(by_repo["DecapodLabs/darkmatter"]["status"], "dispatched")
-        self.assertGreaterEqual(len(fetcher.dispatches), 2)
+        self.assertEqual(by_repo["DecapodLabs/homebrew-tap"]["status"], "dispatched")
+        self.assertEqual(len(fetcher.dispatches), 2)
         sent_dec = next(d for d in fetcher.dispatches if d["repo"] == "DecapodLabs/decapod")
         self.assertEqual(sent_dec["event_type"], "upstream-release-published")
         self.assertEqual(sent_dec["client_payload"]["package"], "decapod")
-        self.assertEqual(sent_dec["client_payload"]["target_deps"], {"memoria": "0.3.0"})
+        self.assertEqual(
+            sent_dec["client_payload"]["target_deps"],
+            {"memoria": "0.3.0", "dactyl": "0.30.0"},
+        )
+        self.assertEqual(
+            sent_dec["client_payload"]["updated_deps"],
+            {"memoria": {"from": "0.2.0", "to": "0.3.0"}},
+        )
         self.assertEqual(sent_dec["client_payload"]["graph_sha"], self.graph_sha)
+
+    def test_per_target_token_resolution_isolates_uninstalled_repo(self):
+        self.assertEqual(cascade._repo_token_env_key("DecapodLabs/memoria"), "CASCADE_TOKEN_MEMORIA")
+        self.assertEqual(cascade._repo_token_env_key("DecapodLabs/homebrew-tap"), "CASCADE_TOKEN_HOMEBREW_TAP")
+
+        _, fetcher = _build_converged_fixture(self.graph)
+        fetcher.releases["DecapodLabs/memoria"] = [
+            _make_package_release("memoria", "0.3.0", self.graph)
+        ]
+        fetcher.crates["memoria-core"] = "0.3.0"
+        fetcher.crates["memoria-ai"] = "0.3.0"
+        mem_030 = _memoria_core_cargo("0.30.0")
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", None)] = mem_030
+        fetcher.files[("DecapodLabs/memoria", "crates/memoria-core/Cargo.toml", "v0.3.0")] = mem_030
+
+        report = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
+        plan = cascade.build_dispatch_plan(report)
+
+        # Only decapod's per-target token was minted; homebrew-tap was not installed.
+        clean_env = {"CASCADE_TOKEN_DECAPOD": "tok_dec_only"}
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            outcome = cascade.execute_dispatch(plan, fetcher, apply=True)
+            by_repo = {r["repo"]: r for r in outcome["results"]}
+            self.assertEqual(by_repo["DecapodLabs/decapod"]["status"], "dispatched")
+            self.assertEqual(by_repo["DecapodLabs/homebrew-tap"]["status"], "skipped_no_token")
+            self.assertIn("CASCADE_TOKEN_HOMEBREW_TAP", by_repo["DecapodLabs/homebrew-tap"]["reason"])
+            self.assertEqual(outcome["dispatched_count"], 1)
+            self.assertEqual(outcome["skipped_count"], 1)
+            self.assertEqual(len(fetcher.dispatches), 1)
+            self.assertEqual(fetcher.dispatches[0]["token"], "tok_dec_only")
+
+            # LiveFetcher uses per-repo token for private repos and falls back to read_token for others.
+            live = cascade.LiveFetcher(read_token="tok_read_default")
+            self.assertEqual(live._resolve_read_token_for_repo("DecapodLabs/decapod"), "tok_dec_only")
+            self.assertEqual(live._resolve_read_token_for_repo("DecapodLabs/dactyl"), "tok_read_default")
 
     def test_downstream_pin_ahead_of_upstream_never_downgrades(self):
         _, fetcher = _build_converged_fixture(self.graph)
         # Pincher main already bumps decapod_kernel to 0.204.0 before decapod releases 0.204.0.
-        fetcher.files[("DecapodLabs/pincher", "Cargo.toml", None)] = (
-            '[package]\nname = "pincher"\nversion = "0.7.0"\n'
-            '[dependencies]\ndecapod_kernel = { package = "decapod", version = "=0.204.0", default-features = false }\n'
-        )
+        fetcher.files[("DecapodLabs/pincher", "Cargo.toml", None)] = _pincher_cargo("0.7.0", "0.204.0")
         report = cascade.evaluate_cascade(self.graph, self.graph_sha, fetcher, now=self.now)
         by_pkg = {n["package"]: n for n in report["nodes"]}
         self.assertEqual(by_pkg["pincher"]["status"], "converged")
@@ -602,6 +936,27 @@ class DarkmatterSyncAndWorkflowTests(unittest.TestCase):
         self.assertIn("python3 scripts/cascade.py plan --json", cascade_yml)
         self.assertIn("python3 scripts/cascade.py dispatch --apply", cascade_yml)
         self.assertIn("python3 scripts/cascade.py dispatch --dry-run", cascade_yml)
+
+        # Verify per-target isolated token minting with continue-on-error (no multi-repo bundle).
+        self.assertNotIn("repositories: |", cascade_yml)
+        expected_targets = ["memoria", "decapod", "pincher", "darkmatter", "homebrew-tap"]
+        mint_steps = re.findall(
+            r"^\s+- name: Mint cascade GitHub App token \(([^)]+)\).*?repositories:\s+(\S+)",
+            cascade_yml,
+            re.M | re.S,
+        )
+        self.assertEqual([t for t, _ in mint_steps], expected_targets)
+        self.assertEqual([r for _, r in mint_steps], expected_targets)
+        self.assertEqual(cascade_yml.count("continue-on-error: true"), len(expected_targets))
+        for env_var in (
+            "CASCADE_TOKEN_MEMORIA",
+            "CASCADE_TOKEN_DECAPOD",
+            "CASCADE_TOKEN_PINCHER",
+            "CASCADE_TOKEN_DARKMATTER",
+            "CASCADE_TOKEN_HOMEBREW_TAP",
+        ):
+            self.assertIn(env_var, cascade_yml)
+
         # Ensure secrets are never referenced directly inside a step `if:` expression.
         for line in cascade_yml.splitlines():
             if re.match(r"^\s+if:", line):

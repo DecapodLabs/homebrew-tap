@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 SCHEMA_VERSION = 1
 REPORT_SCHEMA_VERSION = "decapodlabs.release_cascade.status.v1"
@@ -205,28 +205,29 @@ def validate_graph(graph: Dict[str, Any]) -> List[str]:
                     f"{child!r}.depends_on does not include {pkg!r}"
                 )
 
+    # Compute transitive ancestors for every package in deterministic topological order.
+    ancestors: Dict[str, Set[str]] = {}
+    for pkg in topo_order:
+        anc: Set[str] = set()
+        for dep in packages[pkg]["depends_on"]:
+            anc.add(dep)
+            anc.update(ancestors[dep])
+        ancestors[pkg] = anc
+
     # 4. Pin specifications & diamond invariant integrity.
     for pkg, spec in packages.items():
+        direct_deps = set(spec["depends_on"])
+        all_ancestors = ancestors[pkg]
+
         pins = spec.get("pins", {})
         if not isinstance(pins, dict):
             raise GraphValidationError(f"Package {pkg!r} 'pins' must be an object")
-        for dep in spec["depends_on"]:
-            if dep not in pins:
-                raise GraphValidationError(
-                    f"Package {pkg!r} depends on {dep!r} but has no pin spec for {dep!r}"
-                )
-            _validate_pin_spec(f"{pkg}.pins.{dep}", pins[dep])
-
-        for emb_dep, emb_spec in spec.get("embedded_deps", {}).items():
-            if emb_dep not in spec["depends_on"]:
-                raise GraphValidationError(
-                    f"Package {pkg!r} embedded_deps references {emb_dep!r} not in depends_on"
-                )
-            _validate_pin_spec(f"{pkg}.embedded_deps.{emb_dep}", emb_spec)
 
         invariants = spec.get("diamond_invariants", [])
         if not isinstance(invariants, list):
             raise GraphValidationError(f"Package {pkg!r} 'diamond_invariants' must be a list")
+
+        invariant_targets: Set[str] = set()
         for idx, inv in enumerate(invariants):
             if not isinstance(inv, dict):
                 raise GraphValidationError(
@@ -235,18 +236,29 @@ def validate_graph(graph: Dict[str, Any]) -> List[str]:
             dep = inv.get("dep")
             embedded = inv.get("embedded")
             must_equal = inv.get("must_equal")
-            if dep not in spec["depends_on"]:
+            if dep not in direct_deps:
                 raise GraphValidationError(
                     f"Package {pkg!r} diamond_invariant dep {dep!r} is not in depends_on"
                 )
-            if must_equal not in spec["depends_on"]:
-                raise GraphValidationError(
-                    f"Package {pkg!r} diamond_invariant must_equal {must_equal!r} is not in depends_on"
-                )
+            if must_equal not in direct_deps:
+                if must_equal not in packages:
+                    raise GraphValidationError(
+                        f"Package {pkg!r} diamond_invariant must_equal {must_equal!r} is an unknown package"
+                    )
+                if must_equal not in ancestors[dep]:
+                    raise GraphValidationError(
+                        f"Package {pkg!r} diamond_invariant must_equal {must_equal!r} is neither in "
+                        f"depends_on nor an ancestor of {dep!r}"
+                    )
+                if must_equal not in pins:
+                    raise GraphValidationError(
+                        f"Package {pkg!r} diamond_invariant must_equal {must_equal!r} requires a pin spec in {pkg!r}.pins"
+                    )
             dep_spec = packages[dep]
-            if embedded not in dep_spec["depends_on"]:
+            if embedded not in dep_spec["depends_on"] and embedded not in ancestors[dep]:
                 raise GraphValidationError(
-                    f"Package {pkg!r} diamond_invariant embedded {embedded!r} is not in {dep!r}.depends_on"
+                    f"Package {pkg!r} diamond_invariant embedded {embedded!r} is not in "
+                    f"{dep!r}.depends_on or ancestors"
                 )
             dep_emb_specs = dep_spec.get("embedded_deps", {})
             dep_pins = dep_spec.get("pins", {})
@@ -254,6 +266,39 @@ def validate_graph(graph: Dict[str, Any]) -> List[str]:
                 raise GraphValidationError(
                     f"Package {dep!r} lacks embedded_deps/pins specification for {embedded!r}"
                 )
+            invariant_targets.add(must_equal)
+
+        for dep in spec["depends_on"]:
+            if dep not in pins:
+                raise GraphValidationError(
+                    f"Package {pkg!r} depends on {dep!r} but has no pin spec for {dep!r}"
+                )
+
+        for pin_dep, pin_spec in pins.items():
+            if pin_dep not in packages:
+                raise GraphValidationError(
+                    f"Package {pkg!r} pins unknown package {pin_dep!r}"
+                )
+            if pin_dep not in direct_deps:
+                if pin_dep not in all_ancestors:
+                    raise GraphValidationError(
+                        f"Package {pkg!r} pins {pin_dep!r} which is not in depends_on or transitive ancestors"
+                    )
+                if pin_dep not in invariant_targets:
+                    raise GraphValidationError(
+                        f"Package {pkg!r} declares transitive pin {pin_dep!r} without a guarding diamond_invariant"
+                    )
+            _validate_pin_spec(f"{pkg}.pins.{pin_dep}", pin_spec)
+
+        embedded_deps = spec.get("embedded_deps", {})
+        if not isinstance(embedded_deps, dict):
+            raise GraphValidationError(f"Package {pkg!r} 'embedded_deps' must be an object")
+        for emb_dep, emb_spec in embedded_deps.items():
+            if emb_dep not in direct_deps and emb_dep not in pins:
+                raise GraphValidationError(
+                    f"Package {pkg!r} embedded_deps references {emb_dep!r} not in depends_on or pins"
+                )
+            _validate_pin_spec(f"{pkg}.embedded_deps.{emb_dep}", emb_spec)
 
     return topo_order
 
@@ -440,8 +485,19 @@ def _discover_read_github_token() -> Optional[str]:
         return None
 
 
-def _resolve_dispatch_token() -> str:
+def _repo_token_env_key(repo: str) -> str:
+    """Derive per-repo token env var, e.g. DecapodLabs/homebrew-tap -> CASCADE_TOKEN_HOMEBREW_TAP."""
+    name = repo.split("/", 1)[-1]
+    normalized = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper()
+    return f"CASCADE_TOKEN_{normalized}"
+
+
+def _resolve_dispatch_token(repo: Optional[str] = None) -> str:
     """Resolve explicit token for write dispatches (never implicitly scrapes CLI keyring)."""
+    if repo:
+        repo_val = (os.environ.get(_repo_token_env_key(repo)) or "").strip()
+        if repo_val:
+            return repo_val
     for env_key in ("CASCADE_TOKEN", "GH_TOKEN"):
         val = (os.environ.get(env_key) or "").strip()
         if val:
@@ -456,15 +512,25 @@ class LiveFetcher(CascadeFetcher):
         self,
         read_token: Optional[str] = None,
         local_repos: Optional[Dict[str, Path]] = None,
+        repo_tokens: Optional[Dict[str, str]] = None,
         timeout: int = 20,
         github_api_base: str = GITHUB_API_BASE,
         crates_api_base: str = CRATES_API_BASE,
     ) -> None:
         self.read_token = read_token if read_token is not None else _discover_read_github_token()
         self.local_repos = local_repos or {}
+        self.repo_tokens = dict(repo_tokens or {})
         self.timeout = timeout
         self.github_api_base = github_api_base.rstrip("/")
         self.crates_api_base = crates_api_base.rstrip("/")
+
+    def _resolve_read_token_for_repo(self, repo: str) -> Optional[str]:
+        if repo in self.repo_tokens and self.repo_tokens[repo]:
+            return self.repo_tokens[repo]
+        env_val = (os.environ.get(_repo_token_env_key(repo)) or "").strip()
+        if env_val:
+            return env_val
+        return self.read_token
 
     def _github_headers(self, token: Optional[str] = None) -> Dict[str, str]:
         headers = {
@@ -484,7 +550,9 @@ class LiveFetcher(CascadeFetcher):
 
     def fetch_releases(self, repo: str) -> List[Dict[str, Any]]:
         url = f"{self.github_api_base}/repos/{repo}/releases?per_page=20"
-        data = self._http_get_json(url, self._github_headers())
+        data = self._http_get_json(
+            url, self._github_headers(token=self._resolve_read_token_for_repo(repo))
+        )
         if not isinstance(data, list):
             raise RuntimeError(f"Unexpected releases payload for {repo}")
         return data
@@ -515,7 +583,9 @@ class LiveFetcher(CascadeFetcher):
         url = f"{self.github_api_base}/repos/{repo}/contents/{quoted_path}"
         if ref:
             url += f"?ref={urllib.parse.quote(ref, safe='')}"
-        data = self._http_get_json(url, self._github_headers())
+        data = self._http_get_json(
+            url, self._github_headers(token=self._resolve_read_token_for_repo(repo))
+        )
         if not isinstance(data, dict) or "content" not in data:
             raise RuntimeError(f"Unexpected contents response for {repo}:{path}@{ref or 'default'}")
         encoding = data.get("encoding", "base64")
@@ -593,6 +663,13 @@ def evaluate_cascade(
         if key not in file_cache:
             file_cache[key] = fetcher.fetch_file(repo, path, ref=ref)
         return file_cache[key]
+
+    # Collect any embedded dependencies referenced by downstream diamond_invariants
+    # so Phase A always inspects them at each upstream's latest released tag.
+    referenced_embedded: Dict[str, Set[str]] = {}
+    for spec in packages.values():
+        for inv in spec.get("diamond_invariants", []):
+            referenced_embedded.setdefault(inv["dep"], set()).add(inv["embedded"])
 
     # Phase A: verify every upstream release (GitHub Release assets + crates.io).
     upstream_state: Dict[str, Dict[str, Any]] = {}
@@ -672,8 +749,12 @@ def evaluate_cascade(
         # Extract embedded dependency versions at this package's latest released tag (if configured).
         embedded_versions: Dict[str, Optional[str]] = {}
         embedded_errors: Dict[str, str] = {}
-        if spec.get("embedded_deps") and github_tag:
-            for emb_dep, emb_spec in spec["embedded_deps"].items():
+        emb_specs: Dict[str, Any] = dict(spec.get("embedded_deps", {}))
+        for ref_emb in referenced_embedded.get(pkg, ()):
+            if ref_emb not in emb_specs and ref_emb in spec.get("pins", {}):
+                emb_specs[ref_emb] = spec["pins"][ref_emb]
+        if emb_specs and github_tag:
+            for emb_dep, emb_spec in emb_specs.items():
                 try:
                     raw_file = cached_file(spec["repo"], emb_spec["file"], ref=github_tag)
                     embedded_versions[emb_dep] = extract_pin(raw_file, emb_spec)
@@ -704,9 +785,15 @@ def evaluate_cascade(
         spec = packages[pkg]
         own_release = upstream_state[pkg]
 
+        # Inspect all declared pins in deterministic order: direct depends_on first,
+        # followed by any transitive pins validated via diamond_invariants.
+        direct_deps = list(spec["depends_on"])
+        transitive_pins = [dep for dep in spec.get("pins", {}) if dep not in direct_deps]
+        tracked_deps = direct_deps + transitive_pins
+
         pins: Dict[str, Optional[str]] = {}
         pin_errors: Dict[str, str] = {}
-        for dep in spec["depends_on"]:
+        for dep in tracked_deps:
             pin_spec = spec["pins"][dep]
             try:
                 content = cached_file(spec["repo"], pin_spec["file"], ref=None)
@@ -720,7 +807,7 @@ def evaluate_cascade(
         ahead_deps: Dict[str, Dict[str, str]] = {}
         target_deps: Dict[str, str] = {}
 
-        for dep in spec["depends_on"]:
+        for dep in tracked_deps:
             dep_up = upstream_state[dep]
             if not dep_up["complete"]:
                 incomplete_upstreams.append(
@@ -831,6 +918,7 @@ def evaluate_cascade(
                 "tier": spec["tier"],
                 "repo": spec["repo"],
                 "depends_on": list(spec["depends_on"]),
+                "transitive_pins": transitive_pins,
                 "downstream": list(spec.get("downstream", [])),
                 "release": own_release,
                 "pins": pins,
@@ -918,15 +1006,16 @@ def execute_dispatch(
     fetcher: CascadeFetcher,
     apply: bool = False,
     token: Optional[str] = None,
+    repo_tokens: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Execute or dry-run a dispatch plan, returning structured per-repo diagnostics."""
-    resolved_token = token if token is not None else _resolve_dispatch_token()
     results: List[Dict[str, Any]] = []
 
     for action in plan["actions"]:
+        repo = action["repo"]
         base = {
             "package": action["package"],
-            "repo": action["repo"],
+            "repo": repo,
             "event_type": action["event_type"],
             "target_deps": action["client_payload"]["target_deps"],
             "updated_deps": action["client_payload"]["updated_deps"],
@@ -942,25 +1031,33 @@ def execute_dispatch(
             )
             continue
 
-        if not resolved_token:
+        if repo_tokens is not None and repo in repo_tokens and repo_tokens[repo]:
+            action_token = repo_tokens[repo].strip()
+        elif token is not None:
+            action_token = token.strip()
+        else:
+            action_token = _resolve_dispatch_token(repo)
+
+        if not action_token:
+            env_hint = _repo_token_env_key(repo)
             results.append(
                 {
                     **base,
                     "status": "skipped_no_token",
                     "http_status": None,
                     "reason": (
-                        "CASCADE_TOKEN / GH_TOKEN not set; skipping cross-repo "
-                        f"repository_dispatch to {action['repo']}"
+                        f"{env_hint} / CASCADE_TOKEN / GH_TOKEN not set; skipping cross-repo "
+                        f"repository_dispatch to {repo}"
                     ),
                 }
             )
             continue
 
         outcome = fetcher.emit_dispatch(
-            repo=action["repo"],
+            repo=repo,
             event_type=action["event_type"],
             client_payload=action["client_payload"],
-            token=resolved_token,
+            token=action_token,
         )
         results.append({**base, **outcome})
 
@@ -983,10 +1080,13 @@ def execute_dispatch(
 
 
 def _fmt_pins(node: Dict[str, Any]) -> str:
-    if not node["depends_on"]:
+    tracked = list(node["depends_on"]) + [
+        dep for dep in node.get("pins", {}) if dep not in node["depends_on"]
+    ]
+    if not tracked:
         return "—"
     parts = []
-    for dep in node["depends_on"]:
+    for dep in tracked:
         pinned = node["pins"].get(dep)
         target = node["target_deps"].get(dep)
         if pinned is None:
