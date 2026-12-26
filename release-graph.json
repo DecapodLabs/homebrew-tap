@@ -4,27 +4,18 @@
   "description": "Canonical public DecapodLabs product dependency DAG for automated upstream-to-downstream upgrade and rebuild cascades.",
   "dispatch_event_type": "upstream-release-published",
   "packages": {
-    "memoria": {
+    "dactyl": {
       "tier": 0,
-      "repo": "DecapodLabs/memoria",
-      "release_repo": "DecapodLabs/memoria",
+      "repo": "DecapodLabs/dactyl",
+      "release_repo": "DecapodLabs/dactyl",
       "crates": [
-        "memoria-core",
-        "memoria-ai"
+        "dactyl-db"
       ],
       "depends_on": [],
       "downstream": [
-        "decapod",
-        "darkmatter",
-        "homebrew-tap"
+        "memoria"
       ],
-      "required_assets": [
-        "SHA256SUMS.txt",
-        "memoria-v{version}-aarch64-apple-darwin.tar.gz",
-        "memoria-v{version}-x86_64-apple-darwin.tar.gz",
-        "memoria-v{version}-aarch64-unknown-linux-gnu.tar.gz",
-        "memoria-v{version}-x86_64-unknown-linux-gnu.tar.gz"
-      ],
+      "required_assets": [],
       "pins": {},
       "diamond_invariants": []
     },
@@ -48,8 +39,47 @@
       "pins": {},
       "diamond_invariants": []
     },
-    "decapod": {
+    "memoria": {
       "tier": 1,
+      "repo": "DecapodLabs/memoria",
+      "release_repo": "DecapodLabs/memoria",
+      "crates": [
+        "memoria-core",
+        "memoria-ai"
+      ],
+      "depends_on": [
+        "dactyl"
+      ],
+      "downstream": [
+        "decapod",
+        "darkmatter",
+        "homebrew-tap"
+      ],
+      "required_assets": [
+        "SHA256SUMS.txt",
+        "memoria-v{version}-aarch64-apple-darwin.tar.gz",
+        "memoria-v{version}-x86_64-apple-darwin.tar.gz",
+        "memoria-v{version}-aarch64-unknown-linux-gnu.tar.gz",
+        "memoria-v{version}-x86_64-unknown-linux-gnu.tar.gz"
+      ],
+      "pins": {
+        "dactyl": {
+          "file": "crates/memoria-core/Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "dactyl-db"
+        }
+      },
+      "embedded_deps": {
+        "dactyl": {
+          "file": "crates/memoria-core/Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "dactyl-db"
+        }
+      },
+      "diamond_invariants": []
+    },
+    "decapod": {
+      "tier": 2,
       "repo": "DecapodLabs/decapod",
       "release_repo": "DecapodLabs/decapod",
       "crates": [
@@ -78,12 +108,35 @@
           "file": "Cargo.toml",
           "kind": "cargo_dep",
           "key": "memoria-core"
+        },
+        "dactyl": {
+          "file": "Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "dactyl-db"
         }
       },
-      "diamond_invariants": []
+      "embedded_deps": {
+        "memoria": {
+          "file": "Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "memoria-core"
+        },
+        "dactyl": {
+          "file": "Cargo.toml",
+          "kind": "cargo_dep",
+          "key": "dactyl-db"
+        }
+      },
+      "diamond_invariants": [
+        {
+          "dep": "memoria",
+          "embedded": "dactyl",
+          "must_equal": "dactyl"
+        }
+      ]
     },
     "pincher": {
-      "tier": 2,
+      "tier": 3,
       "repo": "DecapodLabs/pincher",
       "release_repo": "DecapodLabs/pincher",
       "crates": [
@@ -116,7 +169,7 @@
       "diamond_invariants": []
     },
     "darkmatter": {
-      "tier": 3,
+      "tier": 4,
       "repo": "DecapodLabs/darkmatter",
       "release_repo": "DecapodLabs/darkmatter-releases",
       "crates": [],
@@ -161,11 +214,16 @@
           "dep": "pincher",
           "embedded": "decapod",
           "must_equal": "decapod"
+        },
+        {
+          "dep": "decapod",
+          "embedded": "memoria",
+          "must_equal": "memoria"
         }
       ]
     },
     "homebrew-tap": {
-      "tier": 4,
+      "tier": 5,
       "repo": "DecapodLabs/homebrew-tap",
       "release_repo": null,
       "crates": [],

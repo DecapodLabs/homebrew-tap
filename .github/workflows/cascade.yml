@@ -50,43 +50,85 @@ jobs:
             echo "source=none" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Mint cascade GitHub App token (CASCADE_APP)
-        id: cascade_app_token
-        if: ${{ steps.creds.outputs.source == 'cascade_app' }}
+      # Mint one least-privilege GitHub App installation token per downstream target
+      # repository with continue-on-error so a single uninstalled repo never blocks
+      # token minting or dispatch for the remaining installed targets.
+      - name: Mint cascade GitHub App token (memoria)
+        id: token_memoria
+        if: ${{ steps.creds.outputs.source == 'cascade_app' || steps.creds.outputs.source == 'gh_app' }}
+        continue-on-error: true
         uses: actions/create-github-app-token@v1
         with:
-          app-id: ${{ secrets.CASCADE_APP_ID }}
-          private-key: ${{ secrets.CASCADE_APP_PRIVATE_KEY }}
+          app-id: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_ID || secrets.GH_APP_ID }}
+          private-key: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
           owner: DecapodLabs
-          repositories: |
-            decapod
-            pincher
-            darkmatter
-            homebrew-tap
+          repositories: memoria
 
-      - name: Mint cascade GitHub App token (GH_APP fallback)
-        id: gh_app_token
-        if: ${{ steps.creds.outputs.source == 'gh_app' }}
+      - name: Mint cascade GitHub App token (decapod)
+        id: token_decapod
+        if: ${{ steps.creds.outputs.source == 'cascade_app' || steps.creds.outputs.source == 'gh_app' }}
+        continue-on-error: true
         uses: actions/create-github-app-token@v1
         with:
-          app-id: ${{ secrets.GH_APP_ID }}
-          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          app-id: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_ID || secrets.GH_APP_ID }}
+          private-key: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
           owner: DecapodLabs
-          repositories: |
-            decapod
-            pincher
-            darkmatter
-            homebrew-tap
+          repositories: decapod
+
+      - name: Mint cascade GitHub App token (pincher)
+        id: token_pincher
+        if: ${{ steps.creds.outputs.source == 'cascade_app' || steps.creds.outputs.source == 'gh_app' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_ID || secrets.GH_APP_ID }}
+          private-key: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: pincher
+
+      - name: Mint cascade GitHub App token (darkmatter)
+        id: token_darkmatter
+        if: ${{ steps.creds.outputs.source == 'cascade_app' || steps.creds.outputs.source == 'gh_app' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_ID || secrets.GH_APP_ID }}
+          private-key: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: darkmatter
+
+      - name: Mint cascade GitHub App token (homebrew-tap)
+        id: token_homebrew_tap
+        if: ${{ steps.creds.outputs.source == 'cascade_app' || steps.creds.outputs.source == 'gh_app' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_ID || secrets.GH_APP_ID }}
+          private-key: ${{ steps.creds.outputs.source == 'cascade_app' && secrets.CASCADE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: homebrew-tap
 
       - name: Evaluate release cascade status
         env:
-          GH_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || secrets.CASCADE_TOKEN || github.token }}
+          CASCADE_TOKEN: ${{ secrets.CASCADE_TOKEN }}
+          CASCADE_TOKEN_MEMORIA: ${{ steps.token_memoria.outputs.token }}
+          CASCADE_TOKEN_DECAPOD: ${{ steps.token_decapod.outputs.token }}
+          CASCADE_TOKEN_PINCHER: ${{ steps.token_pincher.outputs.token }}
+          CASCADE_TOKEN_DARKMATTER: ${{ steps.token_darkmatter.outputs.token }}
+          CASCADE_TOKEN_HOMEBREW_TAP: ${{ steps.token_homebrew_tap.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/cascade.py status --summary-file "$GITHUB_STEP_SUMMARY"
 
       - name: Compute deterministic dispatch plan
         env:
-          GH_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || secrets.CASCADE_TOKEN || github.token }}
+          CASCADE_TOKEN: ${{ secrets.CASCADE_TOKEN }}
+          CASCADE_TOKEN_MEMORIA: ${{ steps.token_memoria.outputs.token }}
+          CASCADE_TOKEN_DECAPOD: ${{ steps.token_decapod.outputs.token }}
+          CASCADE_TOKEN_PINCHER: ${{ steps.token_pincher.outputs.token }}
+          CASCADE_TOKEN_DARKMATTER: ${{ steps.token_darkmatter.outputs.token }}
+          CASCADE_TOKEN_HOMEBREW_TAP: ${{ steps.token_homebrew_tap.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/cascade.py plan --json
 
@@ -95,13 +137,32 @@ jobs:
           CRED_SOURCE: ${{ steps.creds.outputs.source }}
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_APPLY: ${{ inputs.apply }}
-          CASCADE_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || secrets.CASCADE_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
+          CASCADE_TOKEN: ${{ secrets.CASCADE_TOKEN }}
+          CASCADE_TOKEN_MEMORIA: ${{ steps.token_memoria.outputs.token }}
+          CASCADE_TOKEN_DECAPOD: ${{ steps.token_decapod.outputs.token }}
+          CASCADE_TOKEN_PINCHER: ${{ steps.token_pincher.outputs.token }}
+          CASCADE_TOKEN_DARKMATTER: ${{ steps.token_darkmatter.outputs.token }}
+          CASCADE_TOKEN_HOMEBREW_TAP: ${{ steps.token_homebrew_tap.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
+          has_dispatch_token=false
+          for tok in \
+            "${CASCADE_TOKEN:-}" \
+            "${CASCADE_TOKEN_MEMORIA:-}" \
+            "${CASCADE_TOKEN_DECAPOD:-}" \
+            "${CASCADE_TOKEN_PINCHER:-}" \
+            "${CASCADE_TOKEN_DARKMATTER:-}" \
+            "${CASCADE_TOKEN_HOMEBREW_TAP:-}"; do
+            if [ -n "$tok" ]; then
+              has_dispatch_token=true
+              break
+            fi
+          done
+
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$WORKFLOW_APPLY" != "true" ]; then
             echo "Running in dry-run mode (workflow_dispatch apply=false)."
             python3 scripts/cascade.py dispatch --dry-run --summary-file "$GITHUB_STEP_SUMMARY"
-          elif [ -n "${CASCADE_TOKEN:-}" ]; then
+          elif [ "$has_dispatch_token" = "true" ]; then
             echo "Dispatching ready downstream upgrades using credential source: $CRED_SOURCE"
             python3 scripts/cascade.py dispatch --apply --summary-file "$GITHUB_STEP_SUMMARY"
           else
