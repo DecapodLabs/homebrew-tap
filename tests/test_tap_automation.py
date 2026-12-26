@@ -451,6 +451,8 @@ class FormulaPackagingContractTests(unittest.TestCase):
 
         native_test = (REPO_ROOT / "scripts" / "test-native.sh").read_text()
         self.assertIn('test "$(command -v memoria)" = "$(brew --prefix)/bin/memoria"', native_test)
+        self.assertIn('brew uninstall --force "$formula"', native_test)
+        self.assertNotIn('brew uninstall "$formula"', native_test)
 
     def test_sync_preserves_and_enforces_decapod_memoria_dependency(self):
         with TemporaryDirectory() as tmp:

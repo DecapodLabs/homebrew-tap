@@ -16,11 +16,11 @@ for app in decapod memoria; do
     test "$(command -v memoria)" = "$(brew --prefix)/bin/memoria"
   fi
   brew test "$formula"
-  brew uninstall "$formula"
+  brew uninstall --force "$formula"
   test ! -e "$(brew --prefix)/bin/$app"
   if [ "$app" = "decapod" ]; then
     if brew list --formula "DecapodLabs/tap/memoria" >/dev/null 2>&1; then
-      brew uninstall "DecapodLabs/tap/memoria"
+      brew uninstall --force "DecapodLabs/tap/memoria"
     fi
     test ! -e "$(brew --prefix)/bin/memoria"
   fi
@@ -43,11 +43,11 @@ for app in decapod memoria; do
     test "$(command -v memoria)" = "$(brew --prefix)/bin/memoria"
   fi
   brew test "$formula"
-  brew uninstall "$formula"
+  brew uninstall --force "$formula"
   test ! -e "$(brew --prefix)/bin/$app"
   if [ "$app" = "decapod" ]; then
     if brew list --formula "DecapodLabs/tap/memoria" >/dev/null 2>&1; then
-      brew uninstall "DecapodLabs/tap/memoria"
+      brew uninstall --force "DecapodLabs/tap/memoria"
     fi
     test ! -e "$(brew --prefix)/bin/memoria"
   fi

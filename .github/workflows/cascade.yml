@@ -1,0 +1,113 @@
+name: Release cascade orchestrator
+on:
+  repository_dispatch:
+    types: [upstream-release-published]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Emit repository_dispatch events to ready downstream repos when credentials are configured'
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    # Run every 15 minutes at off-peak minute offsets staggered from Sync stable formulae.
+    - cron: '11,26,41,56 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  cascade:
+    if: github.repository == 'DecapodLabs/homebrew-tap'
+    concurrency:
+      group: release-cascade
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate canonical dependency graph
+        run: python3 scripts/cascade.py validate
+
+      - name: Detect cascade dispatch credentials
+        id: creds
+        env:
+          HAS_CASCADE_APP_ID: ${{ secrets.CASCADE_APP_ID != '' }}
+          HAS_CASCADE_APP_KEY: ${{ secrets.CASCADE_APP_PRIVATE_KEY != '' }}
+          HAS_GH_APP_ID: ${{ secrets.GH_APP_ID != '' }}
+          HAS_GH_APP_KEY: ${{ secrets.GH_APP_PRIVATE_KEY != '' }}
+          HAS_CASCADE_TOKEN: ${{ secrets.CASCADE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_CASCADE_APP_ID" = "true" ] && [ "$HAS_CASCADE_APP_KEY" = "true" ]; then
+            echo "source=cascade_app" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_GH_APP_ID" = "true" ] && [ "$HAS_GH_APP_KEY" = "true" ]; then
+            echo "source=gh_app" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_CASCADE_TOKEN" = "true" ]; then
+            echo "source=cascade_token" >> "$GITHUB_OUTPUT"
+          else
+            echo "source=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint cascade GitHub App token (CASCADE_APP)
+        id: cascade_app_token
+        if: ${{ steps.creds.outputs.source == 'cascade_app' }}
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.CASCADE_APP_ID }}
+          private-key: ${{ secrets.CASCADE_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: |
+            decapod
+            pincher
+            darkmatter
+            homebrew-tap
+
+      - name: Mint cascade GitHub App token (GH_APP fallback)
+        id: gh_app_token
+        if: ${{ steps.creds.outputs.source == 'gh_app' }}
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GH_APP_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          owner: DecapodLabs
+          repositories: |
+            decapod
+            pincher
+            darkmatter
+            homebrew-tap
+
+      - name: Evaluate release cascade status
+        env:
+          GH_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || secrets.CASCADE_TOKEN || github.token }}
+        run: |
+          python3 scripts/cascade.py status --summary-file "$GITHUB_STEP_SUMMARY"
+
+      - name: Compute deterministic dispatch plan
+        env:
+          GH_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || secrets.CASCADE_TOKEN || github.token }}
+        run: |
+          python3 scripts/cascade.py plan --json
+
+      - name: Dispatch ready downstream cascades
+        env:
+          CRED_SOURCE: ${{ steps.creds.outputs.source }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_APPLY: ${{ inputs.apply }}
+          CASCADE_TOKEN: ${{ steps.cascade_app_token.outputs.token || steps.gh_app_token.outputs.token || secrets.CASCADE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$WORKFLOW_APPLY" != "true" ]; then
+            echo "Running in dry-run mode (workflow_dispatch apply=false)."
+            python3 scripts/cascade.py dispatch --dry-run --summary-file "$GITHUB_STEP_SUMMARY"
+          elif [ -n "${CASCADE_TOKEN:-}" ]; then
+            echo "Dispatching ready downstream upgrades using credential source: $CRED_SOURCE"
+            python3 scripts/cascade.py dispatch --apply --summary-file "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "> **Dry-run fallback:** Cross-repo dispatch credentials (\`CASCADE_APP_ID\`/\`CASCADE_APP_PRIVATE_KEY\` or \`GH_APP_ID\`/\`GH_APP_PRIVATE_KEY\`) are not configured; running cascade evaluation in dry-run mode."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+            python3 scripts/cascade.py dispatch --dry-run --summary-file "$GITHUB_STEP_SUMMARY"
+          fi

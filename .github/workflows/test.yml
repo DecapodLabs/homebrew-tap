@@ -1,7 +1,7 @@
 name: Test native formulae
 on:
   pull_request:
-    paths: ['Formula/**', 'scripts/**', 'tests/**', '.github/workflows/**']
+    paths: ['Formula/**', 'scripts/**', 'tests/**', 'release-graph.json', '.github/workflows/**']
   workflow_dispatch:
     inputs:
       revision:
