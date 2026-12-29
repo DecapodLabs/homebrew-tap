@@ -69,8 +69,8 @@ brew install darkmatter
 
 | Formula | Version | Platforms | Description | Source |
 | :--- | :--- | :--- | :--- | :--- |
-| [**`decapod`**](./Formula/decapod.rb) | `0.203.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents (automatically installs `decapodlabs/tap/memoria`) — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
-| [**`memoria`**](./Formula/memoria.rb) | `0.2.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Git-native, agent-operated personal knowledge graph | [`DecapodLabs/memoria`](https://github.com/DecapodLabs/memoria/releases) |
+| [**`decapod`**](./Formula/decapod.rb) | `0.206.0` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Local-first governance kernel for coding agents (automatically installs `decapodlabs/tap/memoria`) — Intent, Custody, Trajectory, and Proof | [`DecapodLabs/decapod`](https://github.com/DecapodLabs/decapod/releases) |
+| [**`memoria`**](./Formula/memoria.rb) | `0.5.5` *(stable)* | macOS (`arm64`, `x86_64`), Linux (`arm64`, `x86_64`) | Git-native, agent-operated personal knowledge graph | [`DecapodLabs/memoria`](https://github.com/DecapodLabs/memoria/releases) |
 | [**`darkmatter`**](./Formula/darkmatter.rb) | `5.3.0` *(stable)* | macOS 14+ Apple Silicon (`arm64`) | Spatial Computational Intelligence Workspace bundling verified `pincher`, `amnion`, and `decapod` runtimes | [`DecapodLabs/darkmatter-releases`](https://github.com/DecapodLabs/darkmatter-releases/releases) |
 
 ### Platform Availability & Signing
@@ -196,7 +196,7 @@ Every formula in this tap enforces strict distribution integrity:
 | :--- | :--- |
 | [**`DecapodLabs/decapod`**](https://github.com/DecapodLabs/decapod) | Open-source single-kernel governance engine — Intent, Custody, Trajectory, Proof |
 | [**`DecapodLabs/memoria`**](https://github.com/DecapodLabs/memoria) | Git-native, agent-operated personal knowledge graph |
-| [**`DecapodLabs/darkmatter`**](https://github.com/DecapodLabs/darkmatter) | MIT client source, build instructions, and issue tracker |
+| [**Darkmatter**](https://decapodlabs.ai/darkmatter/) | Spatial engineering workspace for repository topology, agent metacognition, and commit-bound proof |
 | [**`DecapodLabs/darkmatter-releases`**](https://github.com/DecapodLabs/darkmatter-releases) | Binary-only release archives, `SHA256SUMS`, and runtime manifests for Darkmatter |
 | [**`DecapodLabs/pincher`**](https://github.com/DecapodLabs/pincher) | Governed agent execution host (`pincher.host.v1`) |
 | [**`DecapodLabs/amnion`**](https://github.com/DecapodLabs/amnion) | Calm terminal projection & receipt-backed interaction client |
