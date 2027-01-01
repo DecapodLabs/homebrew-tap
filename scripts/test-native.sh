@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # Run inside a disposable, fully fetched DecapodLabs tap.
 set -euo pipefail
+apps=(decapod memoria)
+if [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]; then
+  apps+=(darkmatter)
+fi
+if [[ "${1:-}" == --list ]]; then
+  printf '%s\n' "${apps[@]}"
+  exit 0
+fi
+
 export HOMEBREW_NO_AUTO_UPDATE=1
 
 test "$(pwd -P)" = "$(cd "$(brew --repository DecapodLabs/tap)" && pwd -P)"
 test "$(git rev-parse --is-shallow-repository)" = false
 git diff --quiet HEAD -- Formula
 
-for app in decapod memoria; do
+for app in "${apps[@]}"; do
   formula="DecapodLabs/tap/$app"
   file="Formula/$app.rb"
   brew install "$formula"
