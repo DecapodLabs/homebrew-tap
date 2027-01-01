@@ -442,6 +442,23 @@ class FormulaPackagingContractTests(unittest.TestCase):
             self.assertEqual(len(hashes), 4, app)
             self.assertIn("test do", text)
 
+    def test_native_formula_selection(self):
+        script = REPO_ROOT / "scripts" / "test-native.sh"
+        for system, arch in (("Darwin", "arm64"), ("Darwin", "x86_64"),
+                             ("Linux", "aarch64"), ("Linux", "x86_64")):
+            with self.subTest(system=system, arch=arch):
+                expected = ["decapod", "memoria"]
+                if (system, arch) == ("Darwin", "arm64"):
+                    expected.append("darkmatter")
+                command = """
+                    uname() { if [[ "$1" == -s ]]; then echo "$system"; else echo "$arch"; fi; }
+                    system=$1 arch=$2
+                    source "$3" --list
+                """
+                result = subprocess.check_output(
+                    ["bash", "-c", command, "test", system, arch, str(script)], text=True)
+                self.assertEqual(result.splitlines(), expected)
+
     def test_decapod_formula_depends_on_memoria_without_link_conflicts(self):
         text = (REPO_ROOT / "Formula" / "decapod.rb").read_text()
         self.assertIn(sync.DECAPOD_MEMORIA_DEP, text)
