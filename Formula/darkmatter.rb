@@ -1,11 +1,11 @@
 class Darkmatter < Formula
   desc "Spatial Computational Intelligence Workspace with bundled engineering tools"
   homepage "https://github.com/DecapodLabs/darkmatter"
-  version "5.6.1"
+  version "5.6.2"
   license "MIT"
 
   url "https://github.com/DecapodLabs/darkmatter-releases/releases/download/v#{version}/darkmatter_#{version}_darwin_arm64.tar.gz"
-  sha256 "86e2d22460565bc5adc232cae41d23c3e2eb2de9aac9a52789c9dac5d8ff0843"
+  sha256 "b7fdba0772dbd68858270866c7f6f6569839304a515b826dd66e2ffafe2ab63a"
 
   depends_on arch: :arm64
   depends_on macos: :sonoma
